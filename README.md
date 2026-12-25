@@ -61,7 +61,7 @@
 #### 展示連結
 
 - 公開版：https://muse.ai/s/wai-hui-ea-jiao-yi-ping-tai-gong-kai-xgk6sx0mlrxax0q/1NVQpH_WLTNkpD9u-93K4q1vdGm6ODMaJyStM9HpuLg
-- 展示用 HTML：`Open-EAT-挖礦-AI版-修復.html`（平台展示版，可直接用瀏覽器開啟）
+- 展示用 HTML：`eat.html`（平台展示版，可直接用瀏覽器開啟）
 
 #### 專案檔案
 
@@ -70,6 +70,7 @@
 | `README.md` | 專案頁面（作業 1、作業 2） |
 | `hw3.md` | 需求分析與使用案例（作業 3） |
 | `hw4.md` | UML 類別圖、循序圖、活動圖（作業 4） |
+| `eat.html` | 平台展示版（可直接用瀏覽器開啟） |
 
 ---
 
