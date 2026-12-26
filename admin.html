@@ -12,7 +12,7 @@
   header{padding:20px 24px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
   header b{font-size:20px;letter-spacing:.08em}
   header a{color:var(--muted);text-decoration:none;font-size:14px}
-  main{max-width:880px;margin:0 auto;padding:28px 20px 60px}
+  main{max-width:1080px;margin:0 auto;padding:28px 20px 60px}
   .sheet{background:var(--sheet);border:1px solid var(--line);border-radius:14px;padding:22px;margin-bottom:20px}
   h1{font-size:26px;margin:0 0 6px}
   h2{font-size:18px;margin:0 0 14px}
@@ -27,7 +27,7 @@
   .ok{color:var(--ok)} .bad{color:var(--bad)}
   table{width:100%;border-collapse:collapse;font-size:14px}
   th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
-  td input{width:110px;padding:6px 8px}
+  td input{width:76px;padding:6px 8px}
   select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#121317;color:var(--text);font-size:15px;font-family:inherit}
   .prices{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
   td button{margin:0;padding:6px 12px;font-size:13px}
@@ -60,7 +60,7 @@
     <h2>後端目錄管理</h2>
     <p class="muted" id="overview"></p>
     <table>
-      <thead><tr><th>策略</th><th>狀態</th><th>月租（30 天，EAT）</th><th>操作</th></tr></thead>
+      <thead><tr><th>策略</th><th>狀態</th><th>30 天</th><th>90 天</th><th>180 天</th><th>1 年</th><th>永久</th><th>操作</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
     <button id="reload" type="button">重新讀取後端目錄</button>
@@ -135,24 +135,38 @@ async function loadCatalog() {
   $('overview').textContent = '授權紀錄 ' + overview.licenses + ' 筆 · MT5 綁定 ' + overview.mt5Bindings + ' 個 · 質押 ' + overview.stakes + ' 筆 · 挖礦場次 ' + overview.miningSessions + ' 次';
   $('rows').innerHTML = '';
   for (const s of catalog.strategies) {
-    const monthly = (s.plans || []).find(p => /30d|monthly/.test(p.id)) || (s.plans || [])[0];
+    const amountOf = pred => { const pl = (s.plans || []).find(pred); return pl ? pl.price.amount : ''; };
     const tr = document.createElement('tr');
     const on = s.status === 'published';
     tr.innerHTML = '<td><b></b><br><span class="muted"></span></td>' +
       '<td><span class="tag ' + (on ? 'on' : 'off') + '">' + (on ? '已上架' : s.status) + '</span></td>' +
-      '<td><input type="text" inputmode="decimal" value="' + (monthly ? monthly.price.amount : '') + '"></td>' +
-      '<td><button type="button" data-act="edit">編輯</button> <button type="button" data-act="price">改價格</button> <button type="button" data-act="toggle">' + (on ? '下架' : '上架') + '</button></td>';
+      '<td><input data-plan="30d" type="text" inputmode="decimal" value="' + amountOf(pl => pl.durationDays === 30 || (pl.term && pl.term.unit === 'month')) + '"></td>' +
+      '<td><input data-plan="90d" type="text" inputmode="decimal" value="' + amountOf(pl => pl.durationDays === 90) + '"></td>' +
+      '<td><input data-plan="180d" type="text" inputmode="decimal" value="' + amountOf(pl => pl.durationDays === 180) + '"></td>' +
+      '<td><input data-plan="1y" type="text" inputmode="decimal" value="' + amountOf(pl => pl.term && pl.term.unit === 'year') + '"></td>' +
+      '<td><input data-plan="perpetual" type="text" inputmode="decimal" value="' + amountOf(pl => pl.term && pl.term.unit === 'perpetual') + '"></td>' +
+      '<td><button type="button" data-act="edit">編輯</button> <button type="button" data-act="price">存價格</button> <button type="button" data-act="toggle">' + (on ? '下架' : '上架') + '</button></td>';
     tr.querySelector('b').textContent = s.name;
     tr.querySelector('.muted').textContent = s.id;
     tr.querySelector('[data-act="edit"]').addEventListener('click', () => fillForm(s));
     tr.querySelector('[data-act="price"]').addEventListener('click', async () => {
       try {
-        const amount = tr.querySelector('input').value.trim();
-        const plans = (s.plans || []).filter(pl => pl.durationDays === 30 || (pl.term && pl.term.unit === 'month')).map(pl => ({ id: pl.id, amount }));
+        const wanted = {};
+        tr.querySelectorAll('input[data-plan]').forEach(inp => { wanted[inp.dataset.plan] = inp.value.trim(); });
+        const plans = (s.plans || []).map(pl => {
+          let key = null;
+          if (pl.durationDays === 30 || (pl.term && pl.term.unit === 'month')) key = '30d';
+          else if (pl.durationDays === 90) key = '90d';
+          else if (pl.durationDays === 180) key = '180d';
+          else if (pl.term && pl.term.unit === 'year') key = '1y';
+          else if (pl.term && pl.term.unit === 'perpetual') key = 'perpetual';
+          return key && wanted[key] ? { id: pl.id, amount: wanted[key] } : null;
+        }).filter(Boolean);
         await call('/api/v1/admin/strategies/' + encodeURIComponent(s.id), { method: 'PATCH', body: JSON.stringify({ plans }) });
-        toolStatus.textContent = s.name + ' 月租已改成 ' + amount + ' EAT。';
+        toolStatus.textContent = s.name + ' 五種方案價格已存進後端，公開網站重新整理就會更新。';
         toolStatus.className = 'status ok';
-      } catch (e) { toolStatus.textContent = '改價沒完成：' + e.message; toolStatus.className = 'status bad'; }
+        await loadCatalog();
+      } catch (e) { toolStatus.textContent = '存價格沒完成：' + e.message; toolStatus.className = 'status bad'; }
     });
     tr.querySelector('[data-act="toggle"]').addEventListener('click', async () => {
       try {
