@@ -28,6 +28,8 @@
   table{width:100%;border-collapse:collapse;font-size:14px}
   th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
   td input{width:110px;padding:6px 8px}
+  select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#121317;color:var(--text);font-size:15px;font-family:inherit}
+  .prices{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
   td button{margin:0;padding:6px 12px;font-size:13px}
   .tag{display:inline-block;padding:2px 10px;border-radius:99px;border:1px solid var(--line);font-size:12px}
   .tag.on{color:var(--ok);border-color:var(--ok)}
@@ -64,6 +66,50 @@
     <button id="reload" type="button">重新讀取後端目錄</button>
     <p class="status" id="tool-status" role="status"></p>
   </section>
+
+  <section class="sheet" id="editor" hidden>
+    <h2 id="editor-title">新增策略</h2>
+    <p class="muted">存檔會直接寫進後端目錄，公開商城切到 API 目錄就看得到。績效圖表資料沿用範本，之後再補真實報告。</p>
+    <label>策略 ID（英文小寫加連字號，新增後不能改）</label>
+    <input id="f-id" type="text" placeholder="例如 my-strategy" autocapitalize="off" spellcheck="false">
+    <label>策略名稱</label>
+    <input id="f-name" type="text" placeholder="例如 我的策略">
+    <label>英文名稱</label>
+    <input id="f-nameEn" type="text" placeholder="My Strategy">
+    <label>代碼</label>
+    <input id="f-code" type="text" placeholder="例如 MY-01">
+    <label>分類</label>
+    <select id="f-category"></select>
+    <label>新分類（要新增分類才填，格式：id/名稱，例如 grid/網格解套）</label>
+    <input id="f-new-category" type="text" placeholder="留空就不新增" autocapitalize="off" spellcheck="false">
+    <label>狀態</label>
+    <select id="f-status">
+      <option value="published">已上架</option>
+      <option value="draft">草稿</option>
+      <option value="hidden">下架</option>
+    </select>
+    <label>交易商品（逗號分隔）</label>
+    <input id="f-symbols" type="text" placeholder="AUDCAD">
+    <label>時間週期</label>
+    <input id="f-timeframe" type="text" placeholder="H1">
+    <label>簡介</label>
+    <textarea id="f-summary" rows="3"></textarea>
+    <label>策略細節（一行一項，格式：標籤=內容）</label>
+    <textarea id="f-details" rows="6" placeholder="進場條件=...&#10;出場方式=...&#10;停損規則=..."></textarea>
+    <label>授權價格（EAT）：30 天 / 90 天 / 180 天 / 1 年 / 永久</label>
+    <div class="prices">
+      <input id="f-p30" type="text" inputmode="decimal" value="200">
+      <input id="f-p90" type="text" inputmode="decimal" value="540">
+      <input id="f-p180" type="text" inputmode="decimal" value="960">
+      <input id="f-p1y" type="text" inputmode="decimal" value="1800">
+      <input id="f-pperp" type="text" inputmode="decimal" value="4000">
+    </div>
+    <button class="primary" id="save-strategy" type="button">儲存到後端</button>
+    <button id="new-strategy" type="button">清空表單（新增下一支）</button>
+    <button id="delete-strategy" type="button" hidden>刪除這支策略</button>
+    <button id="export-catalog" type="button">匯出公開目錄 JSON</button>
+    <p class="status" id="editor-status" role="status"></p>
+  </section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -78,12 +124,14 @@ async function call(path, options = {}) {
   return body;
 }
 function showTools() {
-  $('tools').hidden = !token;
+  $('tools').hidden = !token; $('editor').hidden = !token;
   $('logout').hidden = !token;
   $('login').hidden = !!token;
 }
+let currentCatalog = null;
 async function loadCatalog() {
   const [catalog, overview] = await Promise.all([call('/api/v1/admin/catalog'), call('/api/v1/admin/overview')]);
+  currentCatalog = catalog; fillCategories();
   $('overview').textContent = '授權紀錄 ' + overview.licenses + ' 筆 · MT5 綁定 ' + overview.mt5Bindings + ' 個 · 質押 ' + overview.stakes + ' 筆 · 挖礦場次 ' + overview.miningSessions + ' 次';
   $('rows').innerHTML = '';
   for (const s of catalog.strategies) {
@@ -93,9 +141,10 @@ async function loadCatalog() {
     tr.innerHTML = '<td><b></b><br><span class="muted"></span></td>' +
       '<td><span class="tag ' + (on ? 'on' : 'off') + '">' + (on ? '已上架' : s.status) + '</span></td>' +
       '<td><input type="text" inputmode="decimal" value="' + (monthly ? monthly.price.amount : '') + '"></td>' +
-      '<td><button type="button" data-act="price">改價格</button> <button type="button" data-act="toggle">' + (on ? '下架' : '上架') + '</button></td>';
+      '<td><button type="button" data-act="edit">編輯</button> <button type="button" data-act="price">改價格</button> <button type="button" data-act="toggle">' + (on ? '下架' : '上架') + '</button></td>';
     tr.querySelector('b').textContent = s.name;
     tr.querySelector('.muted').textContent = s.id;
+    tr.querySelector('[data-act="edit"]').addEventListener('click', () => fillForm(s));
     tr.querySelector('[data-act="price"]').addEventListener('click', async () => {
       try {
         const amount = tr.querySelector('input').value.trim();
@@ -146,6 +195,137 @@ $('logout').addEventListener('click', () => {
   showTools();
 });
 $('reload').addEventListener('click', () => loadCatalog().catch(e => { toolStatus.textContent = e.message; toolStatus.className = 'status bad'; }));
+
+const editorStatus = $('editor-status');
+let editingId = null;
+function fillCategories(selected) {
+  const sel = $('f-category');
+  sel.innerHTML = '';
+  for (const c of (currentCatalog ? currentCatalog.categories : [])) {
+    const o = document.createElement('option');
+    o.value = c.id; o.textContent = c.name + '（' + c.id + '）';
+    sel.appendChild(o);
+  }
+  if (selected) sel.value = selected;
+}
+function planAmount(s, days, perpetual) {
+  const p = (s.plans || []).find(p => perpetual ? (p.term && p.term.unit === 'perpetual') : p.durationDays === days || (days === 365 && p.term && p.term.unit === 'year'));
+  return p ? p.price.amount : '';
+}
+function fillForm(s) {
+  editingId = s.id;
+  $('editor-title').textContent = '編輯策略：' + s.name;
+  $('f-id').value = s.id; $('f-id').disabled = true;
+  $('f-name').value = s.name || '';
+  $('f-nameEn').value = s.nameEn || '';
+  $('f-code').value = s.code || '';
+  fillCategories(s.categoryId);
+  $('f-new-category').value = '';
+  $('f-status').value = s.status || 'draft';
+  $('f-symbols').value = (s.symbols || []).join(', ');
+  $('f-timeframe').value = s.timeframe || '';
+  $('f-summary').value = s.summary || '';
+  $('f-details').value = (s.details || []).map(d => d.label + '=' + (Array.isArray(d.value) ? d.value.join('；') : d.value)).join('\n');
+  $('f-p30').value = planAmount(s, 30); $('f-p90').value = planAmount(s, 90);
+  $('f-p180').value = planAmount(s, 180); $('f-p1y').value = planAmount(s, 365);
+  $('f-pperp').value = planAmount(s, 0, true);
+  $('delete-strategy').hidden = false;
+  $('editor').scrollIntoView({ behavior: 'smooth' });
+}
+function clearForm() {
+  editingId = null;
+  $('editor-title').textContent = '新增策略';
+  for (const id of ['f-id','f-name','f-nameEn','f-code','f-new-category','f-symbols','f-timeframe','f-summary','f-details']) $(id).value = '';
+  $('f-id').disabled = false;
+  $('f-status').value = 'draft';
+  $('f-p30').value = '200'; $('f-p90').value = '540'; $('f-p180').value = '960'; $('f-p1y').value = '1800'; $('f-pperp').value = '4000';
+  $('delete-strategy').hidden = true;
+  fillCategories();
+}
+function makePlans(id) {
+  const mk = (suffix, sortOrder, extra, amount) => ({ id: id + '-' + suffix, sortOrder, ...extra, price: { amount: String(amount || '0'), currency: 'EAT' } });
+  return [
+    mk('30d', 10, { durationDays: 30 }, $('f-p30').value.trim()),
+    mk('90d', 20, { durationDays: 90 }, $('f-p90').value.trim()),
+    mk('180d', 30, { durationDays: 180 }, $('f-p180').value.trim()),
+    mk('1y', 40, { term: { unit: 'year', count: 1 } }, $('f-p1y').value.trim()),
+    mk('perpetual', 50, { term: { unit: 'perpetual' } }, $('f-pperp').value.trim())
+  ];
+}
+async function saveCatalog(catalog, okText) {
+  await call('/api/v1/admin/catalog', { method: 'PUT', body: JSON.stringify(catalog) });
+  editorStatus.textContent = okText;
+  editorStatus.className = 'status ok';
+  await loadCatalog();
+}
+$('save-strategy').addEventListener('click', async () => {
+  try {
+    if (!currentCatalog) await loadCatalog();
+    const catalog = JSON.parse(JSON.stringify(currentCatalog));
+    const id = (editingId || $('f-id').value.trim()).toLowerCase();
+    if (!/^[a-z0-9][a-z0-9-]*$/.test(id)) throw new Error('策略 ID 要用英文小寫、數字和連字號');
+    if (!$('f-name').value.trim()) throw new Error('策略名稱不能空');
+    const newCat = $('f-new-category').value.trim();
+    let categoryId = $('f-category').value;
+    if (newCat) {
+      const [cid, cname] = newCat.split('/').map(x => (x || '').trim());
+      if (!cid || !cname) throw new Error('新分類格式是 id/名稱');
+      if (!catalog.categories.some(c => c.id === cid)) {
+        catalog.categories.push({ id: cid, name: cname, sortOrder: Math.max(0, ...catalog.categories.map(c => c.sortOrder || 0)) + 10 });
+      }
+      categoryId = cid;
+    }
+    const details = $('f-details').value.split('\n').map(line => line.trim()).filter(Boolean).map(line => {
+      const i = line.indexOf('=');
+      return i > 0 ? { label: line.slice(0, i).trim(), value: line.slice(i + 1).trim() } : { label: '說明', value: line };
+    });
+    const existing = catalog.strategies.find(s => s.id === id);
+    if (!editingId && existing) throw new Error('這個 ID 已存在，要改它請按列表的編輯');
+    const template = existing || catalog.strategies[0] || {};
+    const strategy = {
+      ...template,
+      id, categoryId,
+      status: $('f-status').value,
+      sortOrder: existing ? existing.sortOrder : Math.max(0, ...catalog.strategies.map(s => s.sortOrder || 0)) + 1,
+      name: $('f-name').value.trim(),
+      nameEn: $('f-nameEn').value.trim(),
+      code: $('f-code').value.trim(),
+      symbols: $('f-symbols').value.split(',').map(x => x.trim()).filter(Boolean),
+      timeframe: $('f-timeframe').value.trim() || 'H1',
+      summary: $('f-summary').value.trim(),
+      details,
+      plans: makePlans(id)
+    };
+    if (existing) catalog.strategies[catalog.strategies.indexOf(existing)] = strategy;
+    else catalog.strategies.push(strategy);
+    await saveCatalog(catalog, (existing ? '已更新' : '已新增') + '策略「' + strategy.name + '」到後端。');
+    fillForm(strategy);
+  } catch (e) {
+    editorStatus.textContent = '儲存沒完成：' + e.message;
+    editorStatus.className = 'status bad';
+  }
+});
+$('new-strategy').addEventListener('click', clearForm);
+$('delete-strategy').addEventListener('click', async () => {
+  if (!editingId || !confirm('確定刪除策略 ' + editingId + '？')) return;
+  try {
+    const catalog = JSON.parse(JSON.stringify(currentCatalog));
+    catalog.strategies = catalog.strategies.filter(s => s.id !== editingId);
+    await saveCatalog(catalog, '已刪除策略 ' + editingId + '。');
+    clearForm();
+  } catch (e) { editorStatus.textContent = '刪除沒完成：' + e.message; editorStatus.className = 'status bad'; }
+});
+$('export-catalog').addEventListener('click', async () => {
+  try {
+    const catalog = await call('/api/v1/catalog');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(catalog, null, 2) + '\n'], { type: 'application/json' }));
+    a.download = 'catalog.v1.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  } catch (e) { editorStatus.textContent = '匯出沒完成：' + e.message; editorStatus.className = 'status bad'; }
+});
+
 showTools();
 if (token) { status.textContent = '後端管理員已登入（這個分頁有效）。'; status.className = 'status ok'; loadCatalog().catch(() => {}); }
 </script>
