@@ -148,7 +148,8 @@ async function loadCatalog() {
     tr.querySelector('[data-act="price"]').addEventListener('click', async () => {
       try {
         const amount = tr.querySelector('input').value.trim();
-        await call('/api/v1/admin/strategies/' + encodeURIComponent(s.id), { method: 'PATCH', body: JSON.stringify({ plans: [{ id: monthly.id, amount }] }) });
+        const plans = (s.plans || []).filter(pl => pl.durationDays === 30 || (pl.term && pl.term.unit === 'month')).map(pl => ({ id: pl.id, amount }));
+        await call('/api/v1/admin/strategies/' + encodeURIComponent(s.id), { method: 'PATCH', body: JSON.stringify({ plans }) });
         toolStatus.textContent = s.name + ' 月租已改成 ' + amount + ' EAT。';
         toolStatus.className = 'status ok';
       } catch (e) { toolStatus.textContent = '改價沒完成：' + e.message; toolStatus.className = 'status bad'; }
