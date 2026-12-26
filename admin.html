@@ -153,16 +153,28 @@ async function loadCatalog() {
       try {
         const wanted = {};
         tr.querySelectorAll('input[data-plan]').forEach(inp => { wanted[inp.dataset.plan] = inp.value.trim(); });
-        const plans = (s.plans || []).map(pl => {
-          let key = null;
-          if (pl.durationDays === 30 || (pl.term && pl.term.unit === 'month')) key = '30d';
-          else if (pl.durationDays === 90) key = '90d';
-          else if (pl.durationDays === 180) key = '180d';
-          else if (pl.term && pl.term.unit === 'year') key = '1y';
-          else if (pl.term && pl.term.unit === 'perpetual') key = 'perpetual';
-          return key && wanted[key] ? { id: pl.id, amount: wanted[key] } : null;
-        }).filter(Boolean);
-        await call('/api/v1/admin/strategies/' + encodeURIComponent(s.id), { method: 'PATCH', body: JSON.stringify({ plans }) });
+        const catalog = JSON.parse(JSON.stringify(currentCatalog));
+        const target = catalog.strategies.find(x => x.id === s.id);
+        const defs = [
+          ['30d', 10, { durationDays: 30 }],
+          ['90d', 20, { durationDays: 90 }],
+          ['180d', 30, { durationDays: 180 }],
+          ['1y', 40, { term: { unit: 'year', count: 1 } }],
+          ['perpetual', 50, { term: { unit: 'perpetual' } }]
+        ];
+        for (const [key, sortOrder, extra] of defs) {
+          if (!wanted[key]) continue;
+          const existing = target.plans.filter(pl =>
+            key === '30d' ? (pl.durationDays === 30 || (pl.term && pl.term.unit === 'month')) :
+            key === '90d' ? pl.durationDays === 90 :
+            key === '180d' ? pl.durationDays === 180 :
+            key === '1y' ? (pl.term && pl.term.unit === 'year') :
+            (pl.term && pl.term.unit === 'perpetual'));
+          if (existing.length) existing.forEach(pl => { pl.price.amount = wanted[key]; });
+          else target.plans.push({ id: s.id + '-' + key, sortOrder, ...extra, price: { amount: wanted[key], currency: 'EAT' } });
+        }
+        target.plans.sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+        await call('/api/v1/admin/catalog', { method: 'PUT', body: JSON.stringify(catalog) });
         toolStatus.textContent = s.name + ' 五種方案價格已存進後端，公開網站重新整理就會更新。';
         toolStatus.className = 'status ok';
         await loadCatalog();
