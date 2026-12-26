@@ -1,0 +1,90 @@
+# EAT Forex EA Marketplace — Backend
+
+Node 20+ / TypeScript / Express. JSON-file store persisted to `data/db.json`
+(no external DB). This is the backend for the EA marketplace frontend
+(artifact `wai-hui-ei-jiao-yi-ping-tai`); contracts live in `../contracts/`
+and are not touched by this backend.
+
+> **iAI terms note:** NKUST iAI is limited to class / homework / projects /
+> research, not commercial use. iAI must **not** power the commercial
+> marketplace AI service in production — use it only for the school/demo
+> prototype, or a commercial API for the live service. In this backend iAI
+> is used only when the user supplies their own iAI key per request
+> (`iaiApiKey` in the body) or the server has `IAI_API_KEY` set; otherwise
+> the AI endpoint falls back to a clearly-labelled local template generator.
+
+## Setup & run
+
+```bash
+cd backend
+cp .env.example .env   # fill in placeholders; never commit a real .env
+npm install
+npm run dev            # ts-node-dev, port 4000
+# or
+npm run build && npm start
+npm test               # build + node smoke test (test/smoke.mjs)
+```
+
+Env: `PORT=4000`, `DATABASE=data/db.json`, `JWT_SECRET=<placeholder>`,
+`IAI_API_KEY=<user key, optional>`, `IAI_BASE_URL=https://www.iai.nkust.edu.tw/aihub`,
+`IAI_MODEL=Furen-coder`.
+
+## Numbers implemented (must match frontend + contracts)
+
+| Rule | Value |
+|---|---|
+| EAT total supply | 100,000,000 |
+| Licence split | provider **60%** / platform **30%** / staking pool **10%** |
+| AI credits | **1 EAT = 100 credits**; EA generation costs **1200 credits** (= 12 EAT), charged **first** |
+| AI listing fee | **500 EAT** (publish, after backtest + live pass) |
+| Mining reward | `R = 40 / sqrt(N miners on strategy) * 0.5^floor(totalEvents/500)`; per-strategy cap **250,000 EAT**; pool cap **25,000,000 EAT** |
+| Mining rules | live only (demo ineligible), min **4h** per session, max **1 session / strategy / 4h**, max **6 sessions / user / day** |
+| Staking | rewards **only** from accumulated licence-revenue pool (10% split), pro-rata; **no minting** |
+| Backtest thresholds | profitFactor **>= 1.3**, maxDrawdown **<= 20%**, winRate **>= 45%** |
+| Licence | monthly = months × 30 days; buyout = 10 years |
+
+Mining preview examples (verified by `npm test`): `(miners=1, events=0) = 40`;
+`(10, 200) ≈ 12.65`; `(50, 1200) ≈ 1.41`.
+
+## API
+
+| Method & path | Body / query | Notes |
+|---|---|---|
+| `GET /health` | — | `{ok:true}` |
+| `GET /api/strategies` | — | 6 seeded strategies |
+| `GET /api/strategies/:id` | — | 404 if unknown |
+| `POST /api/licenses/buy` | `{user, strategyId, months\|buyout, eatPaid}` | Applies 60/30/10 split to ledger; rejects under-payment |
+| `POST /api/license/check` | `{user, strategy}` | `{valid, expiresAt}` — the endpoint MT5 EA licence checks call |
+| `GET /api/licenses/:user` | — | User's licences |
+| `POST /api/mt5/bind` | `{user, accountNumber, broker, live}` | `miningEligible = live`; demo flagged ineligible |
+| `GET /api/mt5/bindings/:user` | — | Bindings |
+| `POST /api/staking/stake` | `{user, amountEAT}` | |
+| `POST /api/staking/unstake` | `{user, amountEAT}` | |
+| `POST /api/staking/claim` | `{user}` | Pro-rata share of licence-revenue pool only |
+| `GET /api/staking/:user` | — | Stake + pending reward |
+| `POST /api/mining/session` | `{user, strategyId, hoursRun, live}` | Rejects demo / <4h / duplicate-in-4h / >6 per day |
+| `GET /api/mining/preview?miners=&events=` | — | Same formula as contracts |
+| `GET /api/mining/:user` | — | Sessions + total reward |
+| `POST /api/ai/buy-credits` | `{user, eatAmount}` | 1 EAT = 100 credits |
+| `POST /api/ai/generate` | `{user, idea, iaiApiKey?, model?}` | Charges 1200 credits first, then iAI `POST {IAI_BASE_URL}/v1/chat/completions` (model `Furen-coder` default, `Authorization: Bearer <user key>` — key never logged/stored). Returns `{eaId, engine: "iai" \| "template-fallback", warning?, code}` |
+| `POST /api/ai/backtest` | `{eaId}` | **Simulated** backtest, pass/fail vs thresholds above |
+| `POST /api/ai/publish` | `{eaId, livePass?}` | Requires backtest pass + live pass; 500 EAT listing fee recorded in ledger |
+| `GET /api/ai/credits/:user`, `GET /api/ai/generations/:user` | — | Balances / history |
+
+## AI skill prompt
+
+`src/ai/skillPrompt.ts` instructs the model to infer entry / indicator /
+timeframe / symbol / lot / SL-TP, output **one** complete commented MQL5 EA
+with input parameters and `OnTick`, include a **licence-check hook as a
+documented placeholder** (MT5 cannot call REST directly — the backend
+performs the check via `POST /api/license/check`), and **never trade without
+a valid licence**.
+
+## Store
+
+`src/store.ts` — collections: `strategies, licenses, mt5Bindings, stakes,
+miningSessions, aiCredits, eaGenerations, ledger`, plus
+`miningPoolDistributed` and `stakingPoolBalance`. Seeded from `src/seed.ts`
+(same 6 strategies as the frontend: Multi-Currency Basket Momentum +97.2%,
+Gold Trend Hunter +86.4%, GBP Breakout Momentum +63.1%, EUR/USD Mean
+Reversion, JPY Carry Trend, Nasdaq Scalper).

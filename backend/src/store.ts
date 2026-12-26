@@ -1,0 +1,53 @@
+import fs from 'fs';
+import path from 'path';
+
+export interface Strategy {
+  id: string; name: string; provider: string; symbol: string; timeframe: string;
+  totalReturnPct: number; winRate: number; profitFactor: number; maxDrawdown: number;
+  monthlyPriceEAT: number; buyoutPriceEAT: number; equityCurve: number[]; description: string;
+}
+export interface License { id: string; user: string; strategyId: string; type: 'monthly' | 'buyout'; months?: number; eatPaid: number; split: { provider: number; platform: number; stakingPool: number }; createdAt: string; expiresAt: string; }
+export interface Mt5Binding { id: string; user: string; accountNumber: string; broker: string; live: boolean; miningEligible: boolean; createdAt: string; }
+export interface Stake { id: string; user: string; amountEAT: number; createdAt: string; }
+export interface MiningSession { id: string; user: string; strategyId: string; hoursRun: number; live: boolean; rewardEAT: number; minersAtTime: number; totalEventsAtTime: number; createdAt: string; }
+export interface AiCredit { user: string; credits: number; updatedAt: string; }
+export interface EaGeneration { id: string; user: string; idea: string; engine: 'iai' | 'template-fallback'; code: string; warning?: string; creditsCharged: number; backtest?: { profitFactor: number; maxDrawdown: number; winRate: number; pass: boolean; simulated: boolean }; livePass?: boolean; published?: boolean; createdAt: string; }
+export interface LedgerEntry { id: string; kind: string; user?: string; strategyId?: string; amountEAT: number; split?: { provider: number; platform: number; stakingPool: number }; note: string; createdAt: string; }
+
+export interface Db {
+  strategies: Strategy[]; licenses: License[]; mt5Bindings: Mt5Binding[];
+  stakes: Stake[]; miningSessions: MiningSession[]; aiCredits: AiCredit[];
+  eaGenerations: EaGeneration[]; ledger: LedgerEntry[];
+  catalog?: any; // v1 frontend catalog, seeded from data/catalog.v1.json, edited via admin API
+  miningPoolDistributed: number; // total EAT paid out by mining (pool cap 25,000,000)
+  stakingPoolBalance: number;     // EAT accumulated from licence revenue (10% split) — rewards come ONLY from here, no minting
+}
+
+const DB_PATH = process.env.DATABASE || path.join(__dirname, '..', 'data', 'db.json');
+const resolvedPath = path.isAbsolute(DB_PATH) ? DB_PATH : path.join(process.cwd(), DB_PATH);
+
+function emptyDb(): Db {
+  return { strategies: [], licenses: [], mt5Bindings: [], stakes: [], miningSessions: [], aiCredits: [], eaGenerations: [], ledger: [], miningPoolDistributed: 0, stakingPoolBalance: 0 };
+}
+
+let db: Db = emptyDb();
+
+export function loadDb(): Db {
+  try {
+    if (fs.existsSync(resolvedPath)) {
+      db = { ...emptyDb(), ...JSON.parse(fs.readFileSync(resolvedPath, 'utf8')) };
+    }
+  } catch { db = emptyDb(); }
+  return db;
+}
+export function saveDb(): void {
+  fs.mkdirSync(path.dirname(resolvedPath), { recursive: true });
+  fs.writeFileSync(resolvedPath, JSON.stringify(db, null, 2));
+}
+export function getDb(): Db { return db; }
+export function dbPath(): string { return resolvedPath; }
+export function uid(prefix: string): string { return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`; }
+export function resetDb(): void { db = emptyDb(); saveDb(); }
+
+// Seed is in src/seed.ts; store re-exports it for convenience.
+export { seedStrategies } from './seed';

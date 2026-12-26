@@ -1,0 +1,30 @@
+{
+  "dependencies": {
+    "cors": "^2.8.5",
+    "ethers": "^6.17.0",
+    "express": "^4.21.2",
+    "zod": "^3.23.8"
+  },
+  "description": "EAT forex EA marketplace backend \u2014 strategies, licences, MT5 bindings, staking, liquidity mining, AI EA generation (NKUST iAI).",
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.10.2",
+    "ts-node-dev": "^2.0.0",
+    "typescript": "^5.7.2"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "main": "dist/index.js",
+  "name": "ea-platform-backend",
+  "private": true,
+  "scripts": {
+    "build": "tsc",
+    "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
+    "start": "node dist/index.js",
+    "test": "npm run build && node test/smoke.mjs && node test/admin.test.mjs"
+  },
+  "type": "commonjs",
+  "version": "1.0.0"
+}

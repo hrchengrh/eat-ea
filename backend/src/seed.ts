@@ -1,0 +1,13 @@
+import type { Strategy } from './store';
+
+// Same 6 strategies as the frontend marketplace (first 3 returns match exactly).
+export const SEED_STRATEGIES: Strategy[] = [
+  { id: 'strat-basket-momentum', name: 'Multi-Currency Basket Momentum', provider: 'QuantLab', symbol: 'EURUSD, GBPUSD, USDJPY, AUDUSD', timeframe: 'H1', totalReturnPct: 97.2, winRate: 58, profitFactor: 1.87, maxDrawdown: 12.4, monthlyPriceEAT: 120, buyoutPriceEAT: 1200, equityCurve: [100, 108, 105, 118, 126, 121, 138, 152, 147, 165, 178, 197], description: 'Momentum across a basket of major pairs; trades breakouts with ATR-based exits.' },
+  { id: 'strat-gold-trend', name: 'Gold Trend Hunter', provider: 'Aurum Trading', symbol: 'XAUUSD', timeframe: 'M15', totalReturnPct: 86.4, winRate: 54, profitFactor: 1.72, maxDrawdown: 15.8, monthlyPriceEAT: 150, buyoutPriceEAT: 1500, equityCurve: [100, 104, 112, 109, 121, 133, 129, 144, 158, 169, 176, 186], description: 'Trend-following on gold with EMA filter and volatility-adjusted position sizing.' },
+  { id: 'strat-gbp-breakout', name: 'GBP Breakout Momentum', provider: 'London Desk', symbol: 'GBPUSD', timeframe: 'H1', totalReturnPct: 63.1, winRate: 52, profitFactor: 1.58, maxDrawdown: 14.2, monthlyPriceEAT: 90, buyoutPriceEAT: 900, equityCurve: [100, 103, 99, 110, 117, 114, 126, 133, 129, 142, 151, 163], description: 'London-session breakout on GBP/USD with time-of-day filter.' },
+  { id: 'strat-eurusd-meanrev', name: 'EUR/USD Mean Reversion', provider: 'QuantLab', symbol: 'EURUSD', timeframe: 'M30', totalReturnPct: 41.7, winRate: 61, profitFactor: 1.45, maxDrawdown: 9.6, monthlyPriceEAT: 70, buyoutPriceEAT: 700, equityCurve: [100, 102, 105, 103, 108, 111, 109, 115, 119, 122, 128, 142], description: 'RSI/Bollinger mean reversion on EUR/USD in ranging conditions.' },
+  { id: 'strat-jpy-carry', name: 'JPY Carry Trend', provider: 'Tokyo Alpha', symbol: 'USDJPY', timeframe: 'H4', totalReturnPct: 52.3, winRate: 49, profitFactor: 1.61, maxDrawdown: 17.5, monthlyPriceEAT: 80, buyoutPriceEAT: 800, equityCurve: [100, 98, 106, 112, 109, 120, 127, 123, 134, 142, 148, 152], description: 'Carry + trend on USD/JPY; holds with the rate differential and trend filter.' },
+  { id: 'strat-nasdaq-scalper', name: 'Nasdaq Scalper', provider: 'Aurum Trading', symbol: 'US100', timeframe: 'M5', totalReturnPct: 74.8, winRate: 57, profitFactor: 1.66, maxDrawdown: 18.9, monthlyPriceEAT: 130, buyoutPriceEAT: 1300, equityCurve: [100, 107, 103, 115, 122, 118, 131, 140, 136, 152, 163, 175], description: 'High-frequency scalping on Nasdaq during US open with tight stops.' },
+];
+
+export function seedStrategies(): Strategy[] { return JSON.parse(JSON.stringify(SEED_STRATEGIES)); }
