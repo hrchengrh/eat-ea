@@ -69,7 +69,7 @@
 const $ = id => document.getElementById(id);
 const apiInput = $('api'), status = $('status'), toolStatus = $('tool-status');
 let token = sessionStorage.getItem('eat.adminToken') || '';
-try { apiInput.value = localStorage.getItem('eat.apiBase') || apiInput.value; } catch {}
+try { const saved = localStorage.getItem('eat.apiBase'); if (saved && /onrender\.com/.test(saved)) apiInput.value = saved; } catch {}
 const base = () => apiInput.value.trim().replace(/\/$/, '');
 async function call(path, options = {}) {
   const r = await fetch(base() + path, { ...options, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(options.headers || {}) } });
