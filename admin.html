@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>管理員後台｜EAT</title>
+<style>
+  :root{color-scheme:dark;--bg:#14161a;--sheet:#1d2026;--line:#333842;--text:#ece7dd;--muted:#a49c8d;--accent:#c96f3b;--ok:#7fb069;--bad:#d1603d}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans TC",system-ui,sans-serif;line-height:1.6}
+  header{padding:20px 24px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px}
+  header b{font-size:20px;letter-spacing:.08em}
+  header a{color:var(--muted);text-decoration:none;font-size:14px}
+  main{max-width:880px;margin:0 auto;padding:28px 20px 60px}
+  .sheet{background:var(--sheet);border:1px solid var(--line);border-radius:14px;padding:22px;margin-bottom:20px}
+  h1{font-size:26px;margin:0 0 6px}
+  h2{font-size:18px;margin:0 0 14px}
+  .muted{color:var(--muted);font-size:14px}
+  code{word-break:break-all;color:var(--muted)}
+  label{display:block;font-size:14px;color:var(--muted);margin:14px 0 6px}
+  input{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#121317;color:var(--text);font-size:15px}
+  button{padding:10px 18px;border-radius:8px;border:1px solid var(--line);background:#262a31;color:var(--text);font-size:15px;cursor:pointer;margin:14px 10px 0 0}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button:disabled{opacity:.5;cursor:default}
+  .status{margin-top:14px;font-size:14px}
+  .ok{color:var(--ok)} .bad{color:var(--bad)}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:middle}
+  td input{width:110px;padding:6px 8px}
+  td button{margin:0;padding:6px 12px;font-size:13px}
+  .tag{display:inline-block;padding:2px 10px;border-radius:99px;border:1px solid var(--line);font-size:12px}
+  .tag.on{color:var(--ok);border-color:var(--ok)}
+  .tag.off{color:var(--bad);border-color:var(--bad)}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<header>
+  <b>EAT 管理員後台</b>
+  <a href="./">回到策略商城</a>
+</header>
+<main>
+  <h1>管理員登入</h1>
+  <p class="muted">這一頁獨立於公開商城。只有白名單錢包簽名通過，後端才會接受改價和上下架；簽名只證明錢包是你的，不送交易、不花錢。</p>
+
+  <section class="sheet">
+    <h2>後端管理員登入（錢包簽名）</h2>
+    <p class="muted">管理員錢包白名單<br><code>0xcfb4c421F2AC29Df1A7F7C40AF9E88343d93E27C</code></p>
+    <label for="api">後端 API 位址</label>
+    <input id="api" type="url" value="https://eat-backend-o429.onrender.com" autocapitalize="off" autocomplete="off" spellcheck="false">
+    <button class="primary" id="login" type="button">用 MetaMask 簽名登入後端</button>
+    <button id="logout" type="button" hidden>登出</button>
+    <p class="status" id="status" role="status">尚未登入後端。</p>
+  </section>
+
+  <section class="sheet" id="tools" hidden>
+    <h2>後端目錄管理</h2>
+    <p class="muted" id="overview"></p>
+    <table>
+      <thead><tr><th>策略</th><th>狀態</th><th>月租（30 天，EAT）</th><th>操作</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <button id="reload" type="button">重新讀取後端目錄</button>
+    <p class="status" id="tool-status" role="status"></p>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const apiInput = $('api'), status = $('status'), toolStatus = $('tool-status');
+let token = sessionStorage.getItem('eat.adminToken') || '';
+try { apiInput.value = localStorage.getItem('eat.apiBase') || apiInput.value; } catch {}
+const base = () => apiInput.value.trim().replace(/\/$/, '');
+async function call(path, options = {}) {
+  const r = await fetch(base() + path, { ...options, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(options.headers || {}) } });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error || ('HTTP ' + r.status));
+  return body;
+}
+function showTools() {
+  $('tools').hidden = !token;
+  $('logout').hidden = !token;
+  $('login').hidden = !!token;
+}
+async function loadCatalog() {
+  const [catalog, overview] = await Promise.all([call('/api/v1/admin/catalog'), call('/api/v1/admin/overview')]);
+  $('overview').textContent = '授權紀錄 ' + overview.licenses + ' 筆 · MT5 綁定 ' + overview.mt5Bindings + ' 個 · 質押 ' + overview.stakes + ' 筆 · 挖礦場次 ' + overview.miningSessions + ' 次';
+  $('rows').innerHTML = '';
+  for (const s of catalog.strategies) {
+    const monthly = (s.plans || []).find(p => /30d|monthly/.test(p.id)) || (s.plans || [])[0];
+    const tr = document.createElement('tr');
+    const on = s.status === 'published';
+    tr.innerHTML = '<td><b></b><br><span class="muted"></span></td>' +
+      '<td><span class="tag ' + (on ? 'on' : 'off') + '">' + (on ? '已上架' : s.status) + '</span></td>' +
+      '<td><input type="text" inputmode="decimal" value="' + (monthly ? monthly.price.amount : '') + '"></td>' +
+      '<td><button type="button" data-act="price">改價格</button> <button type="button" data-act="toggle">' + (on ? '下架' : '上架') + '</button></td>';
+    tr.querySelector('b').textContent = s.name;
+    tr.querySelector('.muted').textContent = s.id;
+    tr.querySelector('[data-act="price"]').addEventListener('click', async () => {
+      try {
+        const amount = tr.querySelector('input').value.trim();
+        await call('/api/v1/admin/strategies/' + encodeURIComponent(s.id), { method: 'PATCH', body: JSON.stringify({ plans: [{ id: monthly.id, amount }] }) });
+        toolStatus.textContent = s.name + ' 月租已改成 ' + amount + ' EAT。';
+        toolStatus.className = 'status ok';
+      } catch (e) { toolStatus.textContent = '改價沒完成：' + e.message; toolStatus.className = 'status bad'; }
+    });
+    tr.querySelector('[data-act="toggle"]').addEventListener('click', async () => {
+      try {
+        const next = on ? 'hidden' : 'published';
+        await call('/api/v1/admin/strategies/' + encodeURIComponent(s.id), { method: 'PATCH', body: JSON.stringify({ status: next }) });
+        toolStatus.textContent = s.name + (next === 'published' ? ' 已上架。' : ' 已下架。');
+        toolStatus.className = 'status ok';
+        await loadCatalog();
+      } catch (e) { toolStatus.textContent = '上下架沒完成：' + e.message; toolStatus.className = 'status bad'; }
+    });
+    $('rows').appendChild(tr);
+  }
+}
+$('login').addEventListener('click', async () => {
+  try {
+    if (!window.ethereum) { status.textContent = '沒偵測到 MetaMask，請用電腦 Chrome。'; status.className = 'status bad'; return; }
+    try { localStorage.setItem('eat.apiBase', base()); } catch {}
+    const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+    const address = accounts[0];
+    status.textContent = '向後端取得登入訊息…'; status.className = 'status';
+    const nonce = await call('/api/v1/admin/nonce?address=' + encodeURIComponent(address));
+    status.textContent = '請在 MetaMask 簽名（不送交易、不花錢）…';
+    const signature = await window.ethereum.request({ method: 'personal_sign', params: [nonce.message, address] });
+    const login = await call('/api/v1/admin/login', { method: 'POST', body: JSON.stringify({ address, signature }) });
+    token = login.token;
+    sessionStorage.setItem('eat.adminToken', token);
+    status.textContent = '後端驗證通過，你是管理員。登入有效到 ' + new Date(login.expiresAt).toLocaleString('zh-TW') + '。';
+    status.className = 'status ok';
+    showTools();
+    await loadCatalog();
+  } catch (e) {
+    status.textContent = '登入沒完成：' + (e && e.message ? e.message : e) + '。後端免費版閒置會睡，第一次連等約一分鐘再試。';
+    status.className = 'status bad';
+  }
+});
+$('logout').addEventListener('click', () => {
+  token = '';
+  sessionStorage.removeItem('eat.adminToken');
+  status.textContent = '已登出。';
+  status.className = 'status';
+  showTools();
+});
+$('reload').addEventListener('click', () => loadCatalog().catch(e => { toolStatus.textContent = e.message; toolStatus.className = 'status bad'; }));
+showTools();
+if (token) { status.textContent = '後端管理員已登入（這個分頁有效）。'; status.className = 'status ok'; loadCatalog().catch(() => {}); }
+</script>
+</body>
+</html>
