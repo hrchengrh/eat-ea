@@ -12,12 +12,12 @@ export const LISTING_FEE_EAT = 500;
 
 // POST /api/ai/buy-credits {user, eatAmount} — 1 EAT = 100 AI credits
 aiRouter.post('/buy-credits', (req, res) => {
-  const p = z.object({ user: z.string().min(1), eatAmount: z.number().positive() }).safeParse(req.body);
+  const p = z.object({ user: z.string().min(1).max(128), eatAmount: z.number().positive().max(1_000_000) }).safeParse(req.body);
   if (!p.success) return res.status(400).json({ error: 'user and positive eatAmount required' });
   const db = getDb();
   const credits = p.data.eatAmount * AI_CREDITS_PER_EAT;
   const row = db.aiCredits.find(c => c.user === p.data.user);
-  if (row) row.credits += credits; else db.aiCredits.push({ user: p.data.user, credits, updatedAt: new Date().toISOString() });
+  if (row) { row.credits += credits; row.updatedAt = new Date().toISOString(); } else db.aiCredits.push({ user: p.data.user, credits, updatedAt: new Date().toISOString() });
   db.ledger.push({ id: uid('led'), kind: 'ai_credits_buy', user: p.data.user, amountEAT: p.data.eatAmount, note: `Bought ${credits} AI credits`, createdAt: new Date().toISOString() });
   saveDb();
   const bal = db.aiCredits.find(c => c.user === p.data.user)!;
@@ -27,7 +27,7 @@ aiRouter.post('/buy-credits', (req, res) => {
 // POST /api/ai/generate {user, idea, iaiApiKey?}
 // Charges AI credits FIRST (1200), then calls NKUST iAI; fallback = template.
 aiRouter.post('/generate', async (req, res) => {
-  const p = z.object({ user: z.string().min(1), idea: z.string().min(1), iaiApiKey: z.string().optional(), model: z.string().optional() }).safeParse(req.body);
+  const p = z.object({ user: z.string().min(1).max(128), idea: z.string().min(1).max(2000), iaiApiKey: z.string().max(512).optional(), model: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/).optional() }).safeParse(req.body);
   if (!p.success) return res.status(400).json({ error: 'user and idea required' });
   const { user, idea } = p.data;
   const db = getDb();
@@ -50,10 +50,11 @@ aiRouter.post('/generate', async (req, res) => {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${iaiKey}` },
         body: JSON.stringify({ model, messages: [{ role: 'system', content: AI_EA_SKILL_PROMPT }, { role: 'user', content: idea }] }),
+        signal: AbortSignal.timeout(60_000), // a hung upstream must not hang the request (credits already charged)
       });
       if (!r.ok) throw new Error(`iAI HTTP ${r.status}`);
       const data: any = await r.json();
-      code = data?.choices?.[0]?.message?.content ?? '';
+      code = String(data?.choices?.[0]?.message?.content ?? '').slice(0, 200_000);
       if (!code.trim()) throw new Error('iAI returned empty content');
       engine = 'iai';
     } catch (e: any) {
@@ -75,7 +76,7 @@ aiRouter.post('/generate', async (req, res) => {
 // POST /api/ai/backtest {eaId} — SIMULATED backtest, pass/fail vs thresholds
 aiRouter.post('/backtest', (req, res) => {
   const { eaId } = req.body ?? {};
-  if (!eaId) return res.status(400).json({ error: 'eaId required' });
+  if (typeof eaId !== 'string' || !eaId || eaId.length > 80) return res.status(400).json({ error: 'eaId required' });
   const db = getDb();
   const gen = db.eaGenerations.find(g => g.id === eaId);
   if (!gen) return res.status(404).json({ error: 'EA generation not found' });
@@ -95,7 +96,7 @@ aiRouter.post('/backtest', (req, res) => {
 
 // POST /api/ai/publish {eaId, livePass?} — requires backtest pass + live pass, 500 EAT fee
 aiRouter.post('/publish', (req, res) => {
-  const p = z.object({ eaId: z.string().min(1), livePass: z.boolean().optional() }).safeParse(req.body);
+  const p = z.object({ eaId: z.string().min(1).max(80), livePass: z.boolean().optional() }).safeParse(req.body);
   if (!p.success) return res.status(400).json({ error: 'eaId required' });
   const db = getDb();
   const gen = db.eaGenerations.find(g => g.id === p.data.eaId);
@@ -111,7 +112,9 @@ aiRouter.post('/publish', (req, res) => {
 });
 
 aiRouter.get('/generations/:user', (req, res) => {
-  res.json(getDb().eaGenerations.filter(g => g.user === req.params.user));
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 20));
+  const rows = getDb().eaGenerations.filter(g => g.user === req.params.user);
+  res.json(rows.slice(-limit));
 });
 aiRouter.get('/credits/:user', (req, res) => {
   const row = getDb().aiCredits.find(c => c.user === req.params.user);

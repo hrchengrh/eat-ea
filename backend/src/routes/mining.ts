@@ -6,9 +6,9 @@ import { miningReward, validateMiningSession, MINING_PER_STRATEGY_CAP, MINING_PO
 export const miningRouter = Router();
 
 const sessionSchema = z.object({
-  user: z.string().min(1),
-  strategyId: z.string().min(1),
-  hoursRun: z.number(),
+  user: z.string().min(1).max(128),
+  strategyId: z.string().min(1).max(80),
+  hoursRun: z.number().max(24),
   live: z.boolean(),
 });
 
@@ -17,6 +17,11 @@ miningRouter.post('/session', (req, res) => {
   const p = sessionSchema.safeParse(req.body);
   if (!p.success) return res.status(400).json({ error: p.error.issues.map(i => i.message).join('; ') });
   const db = getDb();
+  // Sessions must reference a real strategy, otherwise anyone could mint
+  // rewards against invented strategy ids (each with its own 250k cap).
+  if (!db.strategies.some(s => s.id === p.data.strategyId)) {
+    return res.status(404).json({ error: 'Strategy not found' });
+  }
   const v = validateMiningSession({ ...p.data, existing: db.miningSessions });
   if (!v.ok) return res.status(v.status).json({ error: v.error });
   // N miners = distinct users with a session on this strategy (incl. this one)
@@ -40,13 +45,15 @@ miningRouter.post('/session', (req, res) => {
 miningRouter.get('/preview', (req, res) => {
   const miners = Number(req.query.miners ?? 1);
   const events = Number(req.query.events ?? 0);
-  if (!Number.isFinite(miners) || miners < 1 || !Number.isFinite(events) || events < 0) {
+  if (!Number.isInteger(miners) || miners < 1 || miners > 1_000_000 || !Number.isInteger(events) || events < 0 || events > 100_000_000) {
     return res.status(400).json({ error: 'miners >= 1 and events >= 0 required' });
   }
   res.json({ miners, events, rewardEAT: miningReward(miners, events), formula: 'R = 40 / sqrt(N miners) * 0.5^floor(totalEvents/500)', perStrategyCap: MINING_PER_STRATEGY_CAP, poolCap: MINING_POOL_CAP });
 });
 
 miningRouter.get('/:user', (req, res) => {
-  const sessions = getDb().miningSessions.filter(s => s.user === req.params.user);
-  res.json({ user: req.params.user, sessions, totalRewardEAT: sessions.reduce((a, s) => a + s.rewardEAT, 0), poolDistributed: getDb().miningPoolDistributed });
+  const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
+  const all = getDb().miningSessions.filter(s => s.user === req.params.user);
+  const sessions = all.slice(-limit);
+  res.json({ user: req.params.user, sessions, totalRewardEAT: all.reduce((a, s) => a + s.rewardEAT, 0), poolDistributed: getDb().miningPoolDistributed });
 });

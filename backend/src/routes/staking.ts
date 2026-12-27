@@ -7,7 +7,7 @@ import { getDb, saveDb, uid } from '../store';
 // pro-rata shares of that pool, and can never exceed the pool balance.
 export const stakingRouter = Router();
 
-const amtSchema = z.object({ user: z.string().min(1), amountEAT: z.number().positive() });
+const amtSchema = z.object({ user: z.string().min(1).max(128), amountEAT: z.number().positive().max(100_000_000) });
 
 stakingRouter.post('/stake', (req, res) => {
   const p = amtSchema.safeParse(req.body);
@@ -37,13 +37,13 @@ stakingRouter.post('/unstake', (req, res) => {
 
 stakingRouter.post('/claim', (req, res) => {
   const { user } = req.body ?? {};
-  if (!user) return res.status(400).json({ error: 'user required' });
+  if (typeof user !== 'string' || !user || user.length > 128) return res.status(400).json({ error: 'user required' });
   const db = getDb();
   const totalStaked = db.stakes.reduce((a, s) => a + s.amountEAT, 0);
   const userStaked = db.stakes.filter(s => s.user === user).reduce((a, s) => a + s.amountEAT, 0);
   if (!userStaked || !totalStaked) return res.json({ user, rewardEAT: 0, note: 'No stake / no pool.' });
   // Pro-rata share of the staking pool, capped at the pool balance (no minting).
-  const reward = Math.min(db.stakingPoolBalance, (db.stakingPoolBalance * userStaked) / totalStaked);
+  const reward = Math.round(Math.min(db.stakingPoolBalance, (db.stakingPoolBalance * userStaked) / totalStaked) * 100) / 100;
   // Claiming pays out the user's share of the pool accumulated so far; for this
   // prototype the pool is not drained to zero on a single claim — we pay a
   // pro-rata share and record it. To keep accounting honest, deduct it.
@@ -58,6 +58,6 @@ stakingRouter.get('/:user', (req, res) => {
   const stakes = db.stakes.filter(s => s.user === req.params.user);
   const totalStaked = db.stakes.reduce((a, s) => a + s.amountEAT, 0);
   const userStaked = stakes.reduce((a, s) => a + s.amountEAT, 0);
-  const pendingReward = totalStaked > 0 ? (db.stakingPoolBalance * userStaked) / totalStaked : 0;
+  const pendingReward = totalStaked > 0 ? Math.round(((db.stakingPoolBalance * userStaked) / totalStaked) * 100) / 100 : 0;
   res.json({ user: req.params.user, stakes, staked: userStaked, totalStaked, stakingPoolBalance: db.stakingPoolBalance, pendingRewardEAT: pendingReward, note: 'Rewards only from licence-revenue pool; no minting.' });
 });

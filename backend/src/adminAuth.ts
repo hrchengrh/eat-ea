@@ -14,7 +14,8 @@ const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
 
 export function adminAddresses(): string[] {
   const raw = process.env.ADMIN_ADDRESSES || DEFAULT_ADMIN;
-  return raw.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  // Drop malformed entries instead of silently never matching them.
+  return raw.split(',').map(s => s.trim().toLowerCase()).filter(a => /^0x[0-9a-f]{40}$/.test(a));
 }
 
 export function isAdminAddress(address: string): boolean {
@@ -24,7 +25,14 @@ export function isAdminAddress(address: string): boolean {
 interface NonceEntry { nonce: string; message: string; expiresAt: number; }
 const nonces = new Map<string, NonceEntry>();
 
+const MAX_NONCES = 1000;
+function pruneNonces(now: number) {
+  for (const [k, v] of nonces) if (v.expiresAt <= now) nonces.delete(k);
+}
+
 export function issueNonce(address: string): { message: string; expiresAt: string } {
+  pruneNonces(Date.now()); // expired entries must not pile up forever
+  if (nonces.size >= MAX_NONCES) throw new Error('登入請求太多，請稍後再試');
   const checksummed = ethers.getAddress(address);
   const nonce = crypto.randomBytes(16).toString('hex');
   const expiresAt = Date.now() + NONCE_TTL_MS;
@@ -46,6 +54,7 @@ export function verifyLogin(address: string, signature: string): { ok: true; add
   const entry = nonces.get(checksummed.toLowerCase());
   if (!entry) return { ok: false, error: '還沒取得 nonce，請先重新登入', status: 400 };
   if (Date.now() > entry.expiresAt) { nonces.delete(checksummed.toLowerCase()); return { ok: false, error: 'nonce 已過期，請重新登入', status: 400 }; }
+  if (!/^0x[0-9a-fA-F]{130}$/.test(signature)) return { ok: false, error: '簽名格式不對', status: 400 };
   let recovered: string;
   try { recovered = ethers.verifyMessage(entry.message, signature); }
   catch { return { ok: false, error: '簽名格式不對', status: 400 }; }
@@ -56,7 +65,7 @@ export function verifyLogin(address: string, signature: string): { ok: true; add
 
 function secret(): string {
   const s = process.env.JWT_SECRET || '';
-  if (s.length < 16) throw new Error('JWT_SECRET 未設定或太短（至少 16 字元），管理員登入停用');
+  if (s.length < 32) throw new Error('JWT_SECRET 未設定或太短（至少 32 字元），管理員登入停用');
   return s;
 }
 
@@ -65,7 +74,11 @@ const b64url = (buf: Buffer | string) => Buffer.from(buf).toString('base64url');
 export function issueToken(address: string): { token: string; expiresAt: string } {
   const exp = Date.now() + TOKEN_TTL_MS;
   const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-  const payload = b64url(JSON.stringify({ sub: address, role: 'admin', exp: Math.floor(exp / 1000) }));
+  const payload = b64url(JSON.stringify({
+    sub: address, role: 'admin',
+    iat: Math.floor(Date.now() / 1000), exp: Math.floor(exp / 1000),
+    jti: crypto.randomBytes(8).toString('hex'),
+  }));
   const sig = crypto.createHmac('sha256', secret()).update(`${header}.${payload}`).digest('base64url');
   return { token: `${header}.${payload}.${sig}`, expiresAt: new Date(exp).toISOString() };
 }
@@ -80,9 +93,12 @@ export function verifyToken(token: string): { address: string } | null {
   const a = Buffer.from(sig), b = Buffer.from(expected);
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   try {
+    const headerClaims = JSON.parse(Buffer.from(header, 'base64url').toString('utf8'));
+    if (headerClaims.alg !== 'HS256') return null; // never trust alg confusion
     const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
     if (claims.role !== 'admin' || !claims.sub) return null;
-    if (claims.exp * 1000 < Date.now()) return null;
+    if (typeof claims.exp !== 'number' || claims.exp * 1000 < Date.now()) return null;
+    if (typeof claims.iat === 'number' && claims.iat * 1000 > Date.now() + 60_000) return null;
     if (!isAdminAddress(claims.sub)) return null;
     return { address: claims.sub };
   } catch { return null; }
@@ -90,9 +106,12 @@ export function verifyToken(token: string): { address: string } | null {
 
 export function requireAdmin(req: Request, res: Response, next: NextFunction) {
   const auth = req.header('authorization') || '';
-  const token = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+  const token = /^Bearer\s+/i.test(auth) ? auth.replace(/^Bearer\s+/i, '') : '';
   const verified = token ? verifyToken(token) : null;
-  if (!verified) return res.status(401).json({ error: '需要管理員登入（錢包簽名）' });
+  if (!verified) {
+    res.setHeader('WWW-Authenticate', 'Bearer realm="eat-admin"');
+    return res.status(401).json({ error: '需要管理員登入（錢包簽名）' });
+  }
   (req as any).adminAddress = verified.address;
   next();
 }

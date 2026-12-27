@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 
 export interface Strategy {
   id: string; name: string; provider: string; symbol: string; timeframe: string;
@@ -32,21 +33,50 @@ function emptyDb(): Db {
 
 let db: Db = emptyDb();
 
-export function loadDb(): Db {
-  try {
-    if (fs.existsSync(resolvedPath)) {
-      db = { ...emptyDb(), ...JSON.parse(fs.readFileSync(resolvedPath, 'utf8')) };
-    }
-  } catch { db = emptyDb(); }
-  return db;
+function coerceDb(raw: any): Db {
+  const base = emptyDb();
+  const out: any = { ...base, ...(raw && typeof raw === 'object' ? raw : {}) };
+  // A hand-edited or half-written db must not crash every route later.
+  for (const key of ['strategies', 'licenses', 'mt5Bindings', 'stakes', 'miningSessions', 'aiCredits', 'eaGenerations', 'ledger'] as const) {
+    if (!Array.isArray(out[key])) out[key] = [];
+  }
+  for (const key of ['miningPoolDistributed', 'stakingPoolBalance'] as const) {
+    if (typeof out[key] !== 'number' || !Number.isFinite(out[key]) || out[key] < 0) out[key] = 0;
+  }
+  return out as Db;
 }
+
+export function loadDb(): Db {
+  // No main file = fresh start. The .bak is only for a main file that
+  // exists but is corrupt — never resurrect deleted data from backup.
+  if (!fs.existsSync(resolvedPath)) { db = emptyDb(); return db; }
+  try {
+    db = coerceDb(JSON.parse(fs.readFileSync(resolvedPath, 'utf8')));
+    return db;
+  } catch {
+    try {
+      db = coerceDb(JSON.parse(fs.readFileSync(resolvedPath + '.bak', 'utf8')));
+      console.warn('db.json 損壞，已用備份 db.json.bak 還原');
+      return db;
+    } catch {
+      db = emptyDb();
+      return db;
+    }
+  }
+}
+
 export function saveDb(): void {
   fs.mkdirSync(path.dirname(resolvedPath), { recursive: true });
-  fs.writeFileSync(resolvedPath, JSON.stringify(db, null, 2));
+  // Atomic write: tmp file + rename, so a crash mid-write cannot leave a
+  // truncated db.json. Previous good copy is kept as .bak for loadDb().
+  const tmp = resolvedPath + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
+  if (fs.existsSync(resolvedPath)) fs.copyFileSync(resolvedPath, resolvedPath + '.bak');
+  fs.renameSync(tmp, resolvedPath);
 }
 export function getDb(): Db { return db; }
 export function dbPath(): string { return resolvedPath; }
-export function uid(prefix: string): string { return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`; }
+export function uid(prefix: string): string { return `${prefix}_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}`; }
 export function resetDb(): void { db = emptyDb(); saveDb(); }
 
 // Seed is in src/seed.ts; store re-exports it for convenience.
