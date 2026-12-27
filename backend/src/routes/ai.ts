@@ -39,7 +39,7 @@ aiRouter.post('/generate', async (req, res) => {
   const p = z.object({
     user: z.string().min(1).max(128),
     idea: z.string().min(1).max(2000),
-    symbol: z.string().regex(/^[A-Za-z0-9._-]{1,16}$/).optional(),
+    symbol: z.string().trim().regex(/^[A-Za-z0-9._-]{1,20}$/).optional(),
     timeframe: z.string().regex(/^[A-Za-z0-9]{1,8}$/).optional(),
     wallet: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
     paymentTxHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),

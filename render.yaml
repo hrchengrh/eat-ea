@@ -25,5 +25,7 @@ services:
         generateValue: true
       - key: ATTESTER_PRIVATE_KEY
         sync: false
+      - key: IAI_API_KEYS
+        sync: false
       - key: SEPOLIA_RPC_URL
         value: https://ethereum-sepolia-rpc.publicnode.com

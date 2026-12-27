@@ -42,6 +42,7 @@ const server = spawn('node', ['dist/index.js'], {
     JWT_SECRET: crypto.randomBytes(32).toString('hex'),
     AI_SECRET_KEY: crypto.randomBytes(32).toString('hex'),
     IAI_BASE_URL: `http://127.0.0.1:${MOCK_PORT}/aihub/v1`,
+    IAI_API_KEYS: '', IAI_API_KEY: '', // no env seeding in this test (local .env may carry one)
   },
   stdio: 'pipe',
 });

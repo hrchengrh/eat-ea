@@ -11,6 +11,7 @@ import { aiRouter } from './routes/ai';
 import { catalogRouter } from './routes/catalog';
 import { adminRouter } from './routes/admin';
 import { rateLimit } from './rateLimit';
+import { seedEnvAiKeys } from './ai/keyPool';
 import crypto from 'crypto';
 
 const app = express();
@@ -59,6 +60,7 @@ app.use('/api', rateLimit({ windowMs: 60_000, max: 300, name: 'api' }));
 
 loadDb();
 if (getDb().strategies.length === 0) { getDb().strategies = seedStrategies(); saveDb(); }
+seedEnvAiKeys();
 
 app.get('/health', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');

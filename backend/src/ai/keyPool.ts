@@ -70,6 +70,28 @@ export function addAiKey(label: string, plain: string, model?: string): { ok: tr
   return { ok: true, key: publicAiKey(row) };
 }
 
+// Seed keys from environment variables on startup. Render's free tier
+// resets data/db.json on restart/redeploy, wiping keys added in the admin
+// UI; keys in IAI_API_KEYS (comma-separated) / IAI_API_KEY (single) are
+// re-seeded every boot, encrypted and de-duplicated against the pool.
+export function seedEnvAiKeys(): number {
+  const raw = [process.env.IAI_API_KEYS || '', process.env.IAI_API_KEY || ''].join(',');
+  const plains = [...new Set(raw.split(',').map(s => s.trim()).filter(Boolean))];
+  if (plains.length === 0) return 0;
+  if (!secretKey()) {
+    console.warn(`IAI_API_KEYS 有 ${plains.length} 把金鑰，但未設定 AI_SECRET_KEY（或 MT5_SECRET_KEY），無法加密種入`);
+    return 0;
+  }
+  let seeded = 0;
+  for (const plain of plains) {
+    const r = addAiKey('環境變數', plain);
+    if (r.ok) seeded += 1;
+    // 409 = already in pool (restart with db intact): not an error.
+  }
+  if (seeded > 0) console.log(`AI 金鑰池：已從環境變數種入 ${seeded} 把金鑰`);
+  return seeded;
+}
+
 export function deleteAiKey(id: string): boolean {
   const db = getDb();
   db.aiKeys = db.aiKeys ?? [];
