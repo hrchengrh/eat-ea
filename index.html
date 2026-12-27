@@ -2440,4 +2440,77 @@ input,select,textarea{font-variant-numeric:tabular-nums}
 body{font-variant-numeric:tabular-nums}
 @media (prefers-reduced-motion:reduce){button{transition:none}button:active:not(:disabled){transform:none}}
 </style>
+<script>
+(function () {
+  var API = 'https://eat-backend-o429.onrender.com';
+  var style = document.createElement('style');
+  style.textContent = '#eat-live-stats{border:1px solid #333842;border-radius:14px;padding:20px;margin:20px 0;background:#1d2026;color:#ece7dd}' +
+    '#eat-live-stats h2{margin:0 0 12px;font-size:18px}' +
+    '#eat-live-stats .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;margin-bottom:12px}' +
+    '#eat-live-stats .num{font-size:20px;font-weight:700}' +
+    '#eat-live-stats .lab{color:#a49c8d;font-size:12px}' +
+    '#eat-live-stats a.dl{display:inline-block;background:#ae592f;color:#fff;border-radius:6px;padding:9px 16px;font-size:14px;text-decoration:none}' +
+    '#eat-live-stats .note{color:#a49c8d;font-size:13px}';
+  document.head.appendChild(style);
+  var cache = {};
+  function slug() {
+    var m = location.hash.match(/^#s-([a-z0-9-]+)/) || location.hash.match(/^#confirm\/([a-z0-9-]+)/);
+    return m ? m[1] : null;
+  }
+  function fmt(n) { return Number(n).toLocaleString('zh-TW', { maximumFractionDigits: 2 }); }
+  function curveSvg(curve) {
+    if (!curve || curve.length < 2) return '';
+    var vals = curve.map(function (p) { return p.value; });
+    var min = Math.min.apply(null, vals), max = Math.max.apply(null, vals);
+    var range = max - min || 1;
+    var pts = curve.map(function (p, i) {
+      return (i / (curve.length - 1) * 100).toFixed(1) + ',' + (36 - (p.value - min) / range * 32).toFixed(1);
+    }).join(' ');
+    return '<svg viewBox="0 0 100 40" preserveAspectRatio="none" style="width:100%;height:80px;display:block;margin:8px 0">' +
+      '<polyline points="' + pts + '" fill="none" stroke="#e08a52" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg>';
+  }
+  function render(card, id, s) {
+    if (!s || !s.tradeCount) {
+      card.innerHTML = '<h2>實盤數據</h2><p class="note">尚無實盤數據。綁定 MT5 唯讀帳號並跑橋接程式後，這裡會顯示真實交易統整。</p>';
+      return;
+    }
+    var monthly = (s.monthlyProfit || []).map(function (m) {
+      return '<div><div class="num">' + fmt(m.profit) + '</div><div class="lab">' + m.month + ' 營利</div></div>';
+    }).join('');
+    card.innerHTML = '<h2>實盤數據</h2><div class="grid">' +
+      '<div><div class="num">' + s.accountCount + '</div><div class="lab">綁定帳號</div></div>' +
+      '<div><div class="num">' + fmt(s.totalProfit) + '</div><div class="lab">總營利 (USD)</div></div>' +
+      '<div><div class="num">' + (s.winRate === null ? '—' : s.winRate + '%') + '</div><div class="lab">勝率</div></div>' +
+      '<div><div class="num">' + s.tradeCount + '</div><div class="lab">交易筆數</div></div>' +
+      '<div><div class="num">-' + fmt(s.maxDrawdown) + '</div><div class="lab">最大回撤</div></div>' +
+      '<div><div class="num">' + s.openPositions + '</div><div class="lab">目前持倉</div></div>' +
+      '</div>' + curveSvg(s.equityCurve) +
+      (monthly ? '<div class="grid">' + monthly + '</div>' : '') +
+      '<a class="dl" href="' + API + '/api/v1/strategies/' + id + '/live-report.csv">下載營利報表 (CSV)</a>';
+  }
+  function mount() {
+    var id = slug();
+    var existing = document.getElementById('eat-live-stats');
+    if (!id) { if (existing) existing.remove(); return; }
+    if (existing && existing.dataset.slug === id) return;
+    if (existing) existing.remove();
+    var host = document.querySelector('main');
+    if (!host) return;
+    var card = document.createElement('section');
+    card.id = 'eat-live-stats';
+    card.dataset.slug = id;
+    card.innerHTML = '<h2>實盤數據</h2><p class="note">載入中…</p>';
+    host.appendChild(card);
+    if (cache[id]) { render(card, id, cache[id]); return; }
+    fetch(API + '/api/v1/strategies/' + id + '/live-stats')
+      .then(function (r) { return r.json(); })
+      .then(function (s) { cache[id] = s; if (document.getElementById('eat-live-stats') === card) render(card, id, s); })
+      .catch(function () { if (document.getElementById('eat-live-stats') === card) render(card, id, null); });
+  }
+  mount();
+  new MutationObserver(mount).observe(document.body, { childList: true, subtree: true });
+  window.addEventListener('hashchange', mount);
+})();
+</script>
+
 </body></html>
