@@ -1,7 +1,8 @@
 # EAT Forex EA Marketplace — Backend
 
-Node 20+ / TypeScript / Express. JSON-file store persisted to `data/db.json`
-(no external DB). This is the backend for the EA marketplace frontend
+Node 20+ / TypeScript / Express. Store persisted to PostgreSQL when
+`DATABASE_URL` is set (whole Db document in one `eat_kv` jsonb row), otherwise
+to the JSON file `data/db.json`. This is the backend for the EA marketplace frontend
 (artifact `wai-hui-ei-jiao-yi-ping-tai`); contracts live in `../contracts/`
 and are not touched by this backend.
 
@@ -28,6 +29,29 @@ npm test               # build + node smoke test (test/smoke.mjs)
 Env: `PORT=4000`, `DATABASE=data/db.json`, `JWT_SECRET=<placeholder>`,
 `IAI_API_KEY=<user key, optional>`, `IAI_BASE_URL=https://www.iai.nkust.edu.tw/aihub`,
 `IAI_MODEL=Furen-coder`.
+
+## 持久化：PostgreSQL（後台修改重啟不消失）
+
+Render 免費版檔案系統是暫時的，`data/db.json` 重啟就洗掉，管理員後台改的
+AI 金鑰、策略價格、MT5 綁定都會消失。設定 `DATABASE_URL` 後，整份資料改存
+PostgreSQL（單表 `eat_kv`，key=`db` 的 jsonb），後台直接修改、重啟永久保留。
+沒設 `DATABASE_URL` 時維持 JSON 檔，本機開發與測試不受影響。
+首次連上空資料庫會用現有 seed（與本機 `db.json` 若存在）初始化，之後所有
+修改都進資料庫。`DATABASE_URL` 設錯或連不上時後端會直接啟動失敗，不會假裝
+用暫時資料服務。
+
+免費建立（Neon）步驟：
+
+1. 開 https://neon.tech，用 GitHub 帳號登入。
+2. Create project，名稱隨意（例如 `eat`），地區選離台灣近的（Singapore）。
+3. 建立後在 Dashboard 複製 connection string（`postgresql://...` 開頭那串，
+   含密碼，不要公開分享）。
+4. Render 後台 → eat-backend → Environment → Add Environment Variable：
+   Key 填 `DATABASE_URL`，Value 貼上 connection string，存檔。
+5. Manual Deploy 最新版，等 Live。Log 出現「已從 PostgreSQL 載入資料」或
+   「PostgreSQL 為空，已用現有資料初始化」就是接上了。
+6. 之後 AI 金鑰、策略價格直接在管理員後台改就好，不用再貼環境變數，
+   重啟也不會消失。（`IAI_API_KEYS` 環境變數種子仍可用，兩邊會合併去重。）
 
 ## Numbers implemented (must match frontend + contracts)
 
@@ -106,3 +130,7 @@ Reversion, JPY Carry Trend, Nasdaq Scalper).
 - POST /api/v1/mt5/report：橋接程式回報 {bindingId, token, balance, equity, positions[], deals[]}，deals 以 ticket 去重，第一筆開始計時。
 - GET /api/v1/strategies/:id/live-stats：公開匿名統整（帳號數、總營利、勝率、筆數、最大回撤、月營利、淨值曲線、持倉）。
 - GET /api/v1/strategies/:id/live-report.csv：營利報表下載（Time,Ticket,Symbol,Type,Volume,Price,Commission,Swap,Profit）。
+
+## 挖礦發獎 / AI 付款驗證
+- POST /api/v1/mining/claim {wallet, strategyId, bindingId?}：後端驗 MT5 綁定與 4 小時計時，獎勵金額由 MiningPool 合約算，attester 錢包送 recordSession。需環境變數 ATTESTER_PRIVATE_KEY（測試網暫用部署錢包私鑰，正式版換專用 attester 錢包並在合約 addAttester）、SEPOLIA_RPC_URL。沒設 key 回 503，不假發。
+- POST /api/v1/ai/verify-payment {wallet, txHash, amountEAT}：驗 Sepolia 上 EAT Transfer 到平台錢包，txHash 單次使用。

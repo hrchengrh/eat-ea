@@ -1,7 +1,7 @@
 import './env';
 import express from 'express';
 import cors from 'cors';
-import { loadDb, getDb, saveDb, seedStrategies } from './store';
+import { initDb, closeDb, flushDb, getDb, saveDb, seedStrategies } from './store';
 import { strategiesRouter } from './routes/strategies';
 import { licensesRouter } from './routes/licenses';
 import { mt5Router } from './routes/mt5';
@@ -58,9 +58,16 @@ app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 // General API rate limit; auth endpoints get a stricter one in admin.ts.
 app.use('/api', rateLimit({ windowMs: 60_000, max: 300, name: 'api' }));
 
-loadDb();
-if (getDb().strategies.length === 0) { getDb().strategies = seedStrategies(); saveDb(); }
-seedEnvAiKeys();
+// Load persisted state before serving: PostgreSQL when DATABASE_URL is set
+// (admin edits survive restarts), otherwise the local JSON file. If the
+// database is configured but unreachable we fail fast instead of silently
+// serving throwaway in-memory data.
+const dbReady = (async () => {
+  await initDb();
+  if (getDb().strategies.length === 0) { getDb().strategies = seedStrategies(); saveDb(); }
+  seedEnvAiKeys();
+  await flushDb();
+})();
 
 app.get('/health', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
@@ -98,15 +105,20 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
 
 const PORT = Number(process.env.PORT || 4000);
 if (require.main === module) {
-  const server = app.listen(PORT, () => console.log(`ea-platform-backend listening on :${PORT}`));
-  // Render sends SIGTERM on deploy/sleep: stop taking new requests and
-  // let in-flight ones finish instead of dropping them mid-write.
-  const shutdown = (signal: string) => {
-    console.log(`${signal} received, shutting down`);
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 10_000).unref();
-  };
-  process.on('SIGTERM', () => shutdown('SIGTERM'));
-  process.on('SIGINT', () => shutdown('SIGINT'));
+  dbReady.then(() => {
+    const server = app.listen(PORT, () => console.log(`ea-platform-backend listening on :${PORT}`));
+    // Render sends SIGTERM on deploy/sleep: stop taking new requests, let
+    // in-flight ones finish, and flush pending Postgres writes.
+    const shutdown = (signal: string) => {
+      console.log(`${signal} received, shutting down`);
+      server.close(() => { void closeDb().finally(() => process.exit(0)); });
+      setTimeout(() => process.exit(0), 10_000).unref();
+    };
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
+    process.on('SIGINT', () => shutdown('SIGINT'));
+  }).catch((err) => {
+    console.error('資料庫初始化失敗，後端未啟動:', err?.message ?? err);
+    process.exit(1);
+  });
 }
 export default app;

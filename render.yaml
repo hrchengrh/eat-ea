@@ -13,6 +13,10 @@ services:
         value: "22"
       - key: DATABASE
         value: data/db.json
+      # Neon Postgres connection string, pasted by the owner in the Render
+      # dashboard. When set, admin edits persist across restarts.
+      - key: DATABASE_URL
+        sync: false
       - key: ADMIN_ADDRESSES
         value: 0xcfb4c421F2AC29Df1A7F7C40AF9E88343d93E27C
       - key: CORS_ORIGIN
