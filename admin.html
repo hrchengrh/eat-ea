@@ -146,7 +146,7 @@
   </section>
   <section class="sheet" id="ai-keys" hidden>
     <h2>AI 金鑰池（高科 iAI）</h2>
-    <p class="muted">把你和同學的 iAI 金鑰貼進來，後端加密保存，前台看不到。額度滿會自動換下一把。iAI 限課堂、作業、專題、研究，不能商用。</p>
+    <p class="muted">把你和同學的 iAI 金鑰貼進來，後端加密保存，前台看不到。額度滿會自動換下一把。iAI 限課堂、作業、專題、研究，不能商用。後台新增的金鑰在後端重啟後會消失，長期金鑰放 Render 環境變數 IAI_API_KEYS（多把用逗號分隔），重啟不會消失。</p>
     <label for="ak-label">標籤（誰的金鑰）</label>
     <input id="ak-label" type="text" placeholder="例如 隊員A" autocomplete="off">
     <label for="ak-key">API Key</label>
