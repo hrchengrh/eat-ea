@@ -35,6 +35,26 @@ aiRouter.post('/buy-credits', (req, res) => {
 export const AI_FREE_PER_DAY = 3;
 const taipeiDay = (ms: number) => Math.floor((ms + 8 * 3600_000) / 86400_000);
 
+// Quota truth lives in eaGenerations. Identity may arrive as wallet address
+// with the stable guest id as alias (user generated free as guest, then
+// connected a wallet) — count both so connecting never resets the quota.
+// Template-fallback generations are stored with free=true like iAI ones,
+// so they consume free quota too.
+export function aiQuota(db: ReturnType<typeof getDb>, identities: string[]) {
+  const ids = new Set(identities.filter(Boolean).map(x => x.toLowerCase()));
+  const today = taipeiDay(Date.now());
+  const rows = db.eaGenerations.filter(g => ids.has(g.user.toLowerCase()) && taipeiDay(Date.parse(g.createdAt)) === today);
+  const freeUsed = rows.filter(g => g.free).length;
+  return { freePerDay: AI_FREE_PER_DAY, freeUsed, freeLeft: Math.max(0, AI_FREE_PER_DAY - freeUsed), usedToday: rows.length };
+}
+
+// GET /api/v1/ai/quota?user=<wallet-or-guest>&alias=<guest-id>
+aiRouter.get('/quota', (req, res) => {
+  const p = z.object({ user: z.string().min(1).max(128), alias: z.string().min(1).max(128).optional() }).safeParse(req.query);
+  if (!p.success) return res.status(400).json({ error: 'user required' });
+  res.json({ user: p.data.user, ...aiQuota(getDb(), [p.data.user, p.data.alias ?? '']) });
+});
+
 aiRouter.post('/generate', async (req, res) => {
   const p = z.object({
     user: z.string().min(1).max(128),
@@ -42,6 +62,7 @@ aiRouter.post('/generate', async (req, res) => {
     symbol: z.string().trim().regex(/^[A-Za-z0-9._-]{1,20}$/).optional(),
     timeframe: z.string().regex(/^[A-Za-z0-9]{1,8}$/).optional(),
     wallet: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
+    alias: z.string().min(1).max(128).optional(),
     paymentTxHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
   }).safeParse(req.body);
   if (!p.success) return res.status(400).json({ error: 'user and idea required' });
@@ -70,10 +91,9 @@ aiRouter.post('/generate', async (req, res) => {
       row.credits -= EA_GENERATION_COST_CREDITS; // legacy credits, charged first
       creditsCharged = EA_GENERATION_COST_CREDITS;
     } else {
-      const today = taipeiDay(Date.now());
-      const usedToday = db.eaGenerations.filter(g => g.user === user && g.free && taipeiDay(Date.parse(g.createdAt)) === today).length;
-      if (usedToday >= AI_FREE_PER_DAY) {
-        return res.status(402).json({ error: `今天免費額度用完了（每天 ${AI_FREE_PER_DAY} 次），之後每次 ${AI_GENERATION_PRICE_EAT} EAT，請連接錢包付款。`, freeLeft: 0 });
+      const q = aiQuota(db, [user, p.data.alias ?? '']);
+      if (q.freeLeft <= 0) {
+        return res.status(402).json({ error: `今天免費額度用完了（每天 ${AI_FREE_PER_DAY} 次），之後每次 ${AI_GENERATION_PRICE_EAT} EAT，請連接錢包付款。`, ...q });
       }
       free = true;
     }
@@ -94,13 +114,11 @@ aiRouter.post('/generate', async (req, res) => {
   db.eaGenerations.push(gen);
   db.ledger.push({ id: uid('led'), kind: 'ai_generate', user, amountEAT: 0, note: `EA generation via ${engine}${free ? ' (free quota)' : ''}`, createdAt: gen.createdAt });
   saveDb();
-  const today = taipeiDay(Date.now());
-  const freeUsed = db.eaGenerations.filter(g => g.user === user && g.free && taipeiDay(Date.parse(g.createdAt)) === today).length;
-  const usedToday = db.eaGenerations.filter(g => g.user === user && taipeiDay(Date.parse(g.createdAt)) === today).length;
+  const q = aiQuota(db, [user, p.data.alias ?? '']);
   const row = db.aiCredits.find(c => c.user === user);
   res.status(201).json({
     eaId: gen.id, engine, warning: warning || undefined, code,
-    free, freeLeft: Math.max(0, AI_FREE_PER_DAY - freeUsed), freeUsed, usedToday,
+    free, ...q,
     creditsRemaining: row?.credits ?? 0,
   });
 });

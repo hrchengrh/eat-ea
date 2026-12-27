@@ -25,7 +25,7 @@
     "build": "tsc",
     "dev": "ts-node-dev --respawn --transpile-only src/index.ts",
     "start": "node dist/index.js",
-    "test": "npm run build && node test/smoke.mjs && node test/admin.test.mjs && node test/hardening.test.mjs && node test/mt5.test.mjs && node test/mining-ai.test.mjs && node test/ai-keypool.test.mjs && node test/ai-env-seed.test.mjs && node test/postgres.test.mjs"
+    "test": "npm run build && node test/smoke.mjs && node test/admin.test.mjs && node test/hardening.test.mjs && node test/mt5.test.mjs && node test/mining-ai.test.mjs && node test/ai-keypool.test.mjs && node test/ai-env-seed.test.mjs && node test/ai-quota.test.mjs && node test/postgres.test.mjs"
   },
   "type": "commonjs",
   "version": "1.0.0"
