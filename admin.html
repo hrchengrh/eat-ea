@@ -369,6 +369,41 @@ async function saveCatalog(catalog, okText) {
   editorStatus.className = 'status ok';
   await loadCatalog();
 }
+
+async function registerOnChain(strategy) {
+  if (strategy.chainId) return strategy.chainId;
+  if (!window.ethereum) throw new Error('上鏈需要 MetaMask，請用電腦 Chrome 開後台');
+  const LM = '0x1ACf3103C4f7400651d3dFd468f9368b7f215ca7';
+  const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+  const from = accounts[0];
+  try { await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0xaa36a7' }] }); } catch (e) {}
+  const pad = n => BigInt(n).toString(16).padStart(64, '0');
+  let chainId = 7;
+  for (;;) {
+    const hex = await window.ethereum.request({ method: 'eth_call', params: [{ to: LM, data: '0xd574ea3d' + pad(chainId) }, 'latest'] });
+    const exists = BigInt('0x' + hex.slice(2 + 64 * 3, 2 + 64 * 4)) !== 0n;
+    if (!exists) break;
+    chainId++;
+  }
+  const monthly = Number(($('f-p30').value || '0')) || 0;
+  const buyout = Number(($('f-pperp').value || '0')) || monthly * 20;
+  if (!monthly) throw new Error('上鏈需要 30 天價格，請先填');
+  const data = '0x7f84ec42' + pad(chainId) + from.slice(2).toLowerCase().padStart(64, '0') +
+    pad(BigInt(monthly) * 10n ** 18n) + pad(BigInt(buyout) * 10n ** 18n);
+  editorStatus.textContent = '策略上鏈中，請在 MetaMask 確認…';
+  const hash = await window.ethereum.request({ method: 'eth_sendTransaction', params: [{ from, to: LM, data }] });
+  for (let i = 0; i < 60; i++) {
+    const receipt = await window.ethereum.request({ method: 'eth_getTransactionReceipt', params: [hash] });
+    if (receipt) {
+      if (receipt.status === '0x0') throw new Error('上鏈交易失敗');
+      strategy.chainId = chainId;
+      return chainId;
+    }
+    await new Promise(r => setTimeout(r, 2000));
+  }
+  throw new Error('上鏈交易還沒確認，請稍後再存一次');
+}
+
 $('save-strategy').addEventListener('click', async () => {
   try {
     if (!currentCatalog) await loadCatalog();
@@ -416,9 +451,11 @@ $('save-strategy').addEventListener('click', async () => {
       details,
       plans: makePlans(id)
     };
+    strategy.chainId = strategy.chainId || ({'grid-recovery':7,'ridge-trend':8,'tide-revert':9,'dawn-breakout':10,'still-defense':11})[strategy.id];
+    const chainId = await registerOnChain(strategy);
     if (existing) catalog.strategies[catalog.strategies.indexOf(existing)] = strategy;
     else catalog.strategies.push(strategy);
-    await saveCatalog(catalog, (existing ? '已更新' : '已新增') + '策略「' + strategy.name + '」到後端。');
+    await saveCatalog(catalog, (existing ? '已更新' : '已新增') + '策略「' + strategy.name + '」，鏈上編號 ' + chainId + '。');
     editorDirty = false;
     fillForm(strategy);
   } catch (e) {
