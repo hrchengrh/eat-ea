@@ -35,6 +35,14 @@
   .tag.on{color:var(--ok);border-color:var(--ok)}
   .tag.off{color:var(--bad);border-color:var(--bad)}
   [hidden]{display:none!important}
+  :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .table-wrap{overflow-x:auto}
+  input.invalid{border-color:var(--bad)}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--muted);margin-right:6px;vertical-align:middle}
+  .dot.on{background:var(--ok)} .dot.off{background:var(--bad)}
+  .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+  .toolbar input{width:220px}
+  @media (max-width:640px){.prices{grid-template-columns:repeat(2,1fr)}main{padding:20px 12px 48px}}
 </style>
 </head>
 <body>
@@ -51,6 +59,7 @@
     <p class="muted">管理員錢包白名單<br><code>0xcfb4c421F2AC29Df1A7F7C40AF9E88343d93E27C</code></p>
     <label for="api">後端 API 位址</label>
     <input id="api" type="url" value="https://eat-backend-o429.onrender.com" autocapitalize="off" autocomplete="off" spellcheck="false">
+    <p class="muted"><span class="dot" id="health-dot"></span><span id="health-text">後端狀態檢查中…</span></p>
     <button class="primary" id="login" type="button">用 MetaMask 簽名登入後端</button>
     <button id="logout" type="button" hidden>登出</button>
     <p class="status" id="status" role="status">尚未登入後端。</p>
@@ -59,10 +68,16 @@
   <section class="sheet" id="tools" hidden>
     <h2>後端目錄管理</h2>
     <p class="muted" id="overview"></p>
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="搜尋策略名稱或 ID" aria-label="搜尋策略">
+      <span class="muted" id="counts"></span>
+    </div>
+    <div class="table-wrap">
     <table>
       <thead><tr><th>策略</th><th>狀態</th><th>30 天</th><th>90 天</th><th>180 天</th><th>1 年</th><th>永久</th><th>操作</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
+    </div>
     <button id="reload" type="button">重新讀取後端目錄</button>
     <p class="status" id="tool-status" role="status"></p>
   </section>
@@ -70,31 +85,31 @@
   <section class="sheet" id="editor" hidden>
     <h2 id="editor-title">新增策略</h2>
     <p class="muted">存檔會直接寫進後端目錄，公開商城切到 API 目錄就看得到。績效圖表資料沿用範本，之後再補真實報告。</p>
-    <label>策略 ID（英文小寫加連字號，新增後不能改）</label>
+    <label for="f-id">策略 ID（英文小寫加連字號，新增後不能改）</label>
     <input id="f-id" type="text" placeholder="例如 my-strategy" autocapitalize="off" spellcheck="false">
-    <label>策略名稱</label>
+    <label for="f-name">策略名稱</label>
     <input id="f-name" type="text" placeholder="例如 我的策略">
-    <label>英文名稱</label>
+    <label for="f-nameEn">英文名稱</label>
     <input id="f-nameEn" type="text" placeholder="My Strategy">
-    <label>代碼</label>
+    <label for="f-code">代碼</label>
     <input id="f-code" type="text" placeholder="例如 MY-01">
-    <label>分類</label>
+    <label for="f-category">分類</label>
     <select id="f-category"></select>
-    <label>新分類（要新增分類才填，格式：id/名稱，例如 grid/網格解套）</label>
+    <label for="f-new-category">新分類（要新增分類才填，格式：id/名稱，例如 grid/網格解套）</label>
     <input id="f-new-category" type="text" placeholder="留空就不新增" autocapitalize="off" spellcheck="false">
-    <label>狀態</label>
+    <label for="f-status">狀態</label>
     <select id="f-status">
       <option value="published">已上架</option>
       <option value="draft">草稿</option>
       <option value="hidden">下架</option>
     </select>
-    <label>交易商品（逗號分隔）</label>
+    <label for="f-symbols">交易商品（逗號分隔）</label>
     <input id="f-symbols" type="text" placeholder="AUDCAD">
-    <label>時間週期</label>
+    <label for="f-timeframe">時間週期（例如 Tick、M15、H1、H4、D1）</label>
     <input id="f-timeframe" type="text" placeholder="H1">
-    <label>簡介</label>
+    <label for="f-summary">簡介 <span id="summary-count" class="muted"></span></label>
     <textarea id="f-summary" rows="3"></textarea>
-    <label>策略細節（一行一項，格式：標籤=內容）</label>
+    <label for="f-details">策略細節（一行一項，格式：標籤=內容）</label>
     <textarea id="f-details" rows="6" placeholder="進場條件=...&#10;出場方式=...&#10;停損規則=..."></textarea>
     <label>授權價格（EAT）：30 天 / 90 天 / 180 天 / 1 年 / 永久</label>
     <div class="prices">
@@ -108,6 +123,10 @@
     <button id="new-strategy" type="button">清空表單（新增下一支）</button>
     <button id="delete-strategy" type="button" hidden>刪除這支策略</button>
     <button id="export-catalog" type="button">匯出公開目錄 JSON</button>
+    <button id="export-full" type="button">匯出完整目錄（含草稿）</button>
+    <button id="import-catalog" type="button">匯入目錄 JSON</button>
+    <input id="import-file" type="file" accept="application/json,.json" hidden>
+    <button id="duplicate-strategy" type="button" hidden>複製這支策略</button>
     <p class="status" id="editor-status" role="status"></p>
   </section>
 </main>
@@ -118,11 +137,32 @@ let token = sessionStorage.getItem('eat.adminToken') || '';
 try { const saved = localStorage.getItem('eat.apiBase'); if (saved && /onrender\.com/.test(saved)) apiInput.value = saved; } catch {}
 const base = () => apiInput.value.trim().replace(/\/$/, '');
 async function call(path, options = {}) {
-  const r = await fetch(base() + path, { ...options, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(options.headers || {}) } });
+  let r;
+  try {
+    r = await fetch(base() + path, {
+      ...options,
+      signal: AbortSignal.timeout(options.timeoutMs || 90000),
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(options.headers || {}) },
+    });
+  } catch (e) {
+    if (e && e.name === 'TimeoutError') throw new Error('後端回應逾時（免費版閒置會睡，第一次連約等一分鐘，請再試一次）');
+    throw new Error('連不上後端，請檢查 API 位址和網路');
+  }
   const body = await r.json().catch(() => ({}));
+  if (r.status === 401 && token) {
+    // Token expired (12h) or revoked: drop back to the login form instead
+    // of leaving every button failing with a cryptic error.
+    token = '';
+    sessionStorage.removeItem('eat.adminToken');
+    showTools();
+    status.textContent = '登入已過期，請重新用 MetaMask 簽名登入。';
+    status.className = 'status bad';
+  }
   if (!r.ok) throw new Error(body.error || ('HTTP ' + r.status));
   return body;
 }
+const escAttr = v => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+const AMOUNT_OK = v => /^(0|[1-9]\d*)(\.\d{1,8})?$/.test(v);
 function showTools() {
   $('tools').hidden = !token; $('editor').hidden = !token;
   $('logout').hidden = !token;
@@ -132,27 +172,42 @@ let currentCatalog = null;
 async function loadCatalog() {
   const [catalog, overview] = await Promise.all([call('/api/v1/admin/catalog'), call('/api/v1/admin/overview')]);
   currentCatalog = catalog; fillCategories();
-  $('overview').textContent = '授權紀錄 ' + overview.licenses + ' 筆 · MT5 綁定 ' + overview.mt5Bindings + ' 個 · 質押 ' + overview.stakes + ' 筆 · 挖礦場次 ' + overview.miningSessions + ' 次';
+  $('overview').textContent = '授權紀錄 ' + overview.licenses + ' 筆 · MT5 綁定 ' + overview.mt5Bindings + ' 個 · 質押 ' + overview.stakes + ' 筆 · 挖礦場次 ' + overview.miningSessions + ' 次'
+    + (overview.catalogUpdatedAt ? ' · 目錄最後更新 ' + new Date(overview.catalogUpdatedAt).toLocaleString('zh-TW') : '');
+  const pub = catalog.strategies.filter(x => x.status === 'published').length;
+  $('counts').textContent = '共 ' + catalog.strategies.length + ' 支（已上架 ' + pub + '）';
   $('rows').innerHTML = '';
-  for (const s of catalog.strategies) {
+  const keyword = ($('search').value || '').trim().toLowerCase();
+  const visible = [...catalog.strategies].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+    .filter(s => !keyword || s.name.toLowerCase().includes(keyword) || s.id.includes(keyword));
+  for (const s of visible) {
     const amountOf = pred => { const pl = (s.plans || []).find(pred); return pl ? pl.price.amount : ''; };
     const tr = document.createElement('tr');
     const on = s.status === 'published';
     tr.innerHTML = '<td><b></b><br><span class="muted"></span></td>' +
       '<td><span class="tag ' + (on ? 'on' : 'off') + '">' + (on ? '已上架' : s.status) + '</span></td>' +
-      '<td><input data-plan="30d" type="text" inputmode="decimal" value="' + amountOf(pl => pl.durationDays === 30 || (pl.term && pl.term.unit === 'month')) + '"></td>' +
-      '<td><input data-plan="90d" type="text" inputmode="decimal" value="' + amountOf(pl => pl.durationDays === 90) + '"></td>' +
-      '<td><input data-plan="180d" type="text" inputmode="decimal" value="' + amountOf(pl => pl.durationDays === 180) + '"></td>' +
-      '<td><input data-plan="1y" type="text" inputmode="decimal" value="' + amountOf(pl => pl.term && pl.term.unit === 'year') + '"></td>' +
-      '<td><input data-plan="perpetual" type="text" inputmode="decimal" value="' + amountOf(pl => pl.term && pl.term.unit === 'perpetual') + '"></td>' +
+      '<td><input data-plan="30d" type="text" inputmode="decimal" value="' + escAttr(amountOf(pl => pl.durationDays === 30 || (pl.term && pl.term.unit === 'month'))) + '"></td>' +
+      '<td><input data-plan="90d" type="text" inputmode="decimal" value="' + escAttr(amountOf(pl => pl.durationDays === 90)) + '"></td>' +
+      '<td><input data-plan="180d" type="text" inputmode="decimal" value="' + escAttr(amountOf(pl => pl.durationDays === 180)) + '"></td>' +
+      '<td><input data-plan="1y" type="text" inputmode="decimal" value="' + escAttr(amountOf(pl => pl.term && pl.term.unit === 'year')) + '"></td>' +
+      '<td><input data-plan="perpetual" type="text" inputmode="decimal" value="' + escAttr(amountOf(pl => pl.term && pl.term.unit === 'perpetual')) + '"></td>' +
       '<td><button type="button" data-act="edit">編輯</button> <button type="button" data-act="price">存價格</button> <button type="button" data-act="toggle">' + (on ? '下架' : '上架') + '</button></td>';
     tr.querySelector('b').textContent = s.name;
     tr.querySelector('.muted').textContent = s.id;
     tr.querySelector('[data-act="edit"]').addEventListener('click', () => fillForm(s));
-    tr.querySelector('[data-act="price"]').addEventListener('click', async () => {
+    tr.querySelector('[data-act="price"]').addEventListener('click', async (ev) => {
+      const btn = ev.currentTarget;
       try {
         const wanted = {};
-        tr.querySelectorAll('input[data-plan]').forEach(inp => { wanted[inp.dataset.plan] = inp.value.trim(); });
+        let invalid = null;
+        tr.querySelectorAll('input[data-plan]').forEach(inp => {
+          wanted[inp.dataset.plan] = inp.value.trim();
+          const bad = wanted[inp.dataset.plan] !== '' && !AMOUNT_OK(wanted[inp.dataset.plan]);
+          inp.classList.toggle('invalid', bad);
+          if (bad) invalid = inp;
+        });
+        if (invalid) { invalid.focus(); throw new Error('價格要填非負數字，例如 200 或 199.5'); }
+        btn.disabled = true;
         const catalog = JSON.parse(JSON.stringify(currentCatalog));
         const target = catalog.strategies.find(x => x.id === s.id);
         const defs = [
@@ -179,8 +234,10 @@ async function loadCatalog() {
         toolStatus.className = 'status ok';
         await loadCatalog();
       } catch (e) { toolStatus.textContent = '存價格沒完成：' + e.message; toolStatus.className = 'status bad'; }
+      finally { btn.disabled = false; }
     });
     tr.querySelector('[data-act="toggle"]').addEventListener('click', async () => {
+      if (on && !confirm('確定下架「' + s.name + '」？公開網站會立刻看不到它。')) return;
       try {
         const next = on ? 'hidden' : 'published';
         await call('/api/v1/admin/strategies/' + encodeURIComponent(s.id), { method: 'PATCH', body: JSON.stringify({ status: next }) });
@@ -192,9 +249,19 @@ async function loadCatalog() {
     $('rows').appendChild(tr);
   }
 }
-$('login').addEventListener('click', async () => {
+$('login').addEventListener('click', async (ev) => {
+  const btn = ev.currentTarget;
   try {
     if (!window.ethereum) { status.textContent = '沒偵測到 MetaMask，請用電腦 Chrome。'; status.className = 'status bad'; return; }
+    // Never send the admin token/signature flow to a plain-http or unknown
+    // host typed by mistake (old tunnel URLs caused exactly this failure).
+    const apiBase = base();
+    if (!/^https:\/\//.test(apiBase) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(apiBase)) {
+      status.textContent = '後端 API 位址要是 https 開頭（本機測試才可用 http://localhost）。目前填的是：' + apiBase;
+      status.className = 'status bad';
+      return;
+    }
+    btn.disabled = true;
     try { localStorage.setItem('eat.apiBase', base()); } catch {}
     const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
     const address = accounts[0];
@@ -205,6 +272,7 @@ $('login').addEventListener('click', async () => {
     const login = await call('/api/v1/admin/login', { method: 'POST', body: JSON.stringify({ address, signature }) });
     token = login.token;
     sessionStorage.setItem('eat.adminToken', token);
+    sessionStorage.setItem('eat.adminExpiresAt', login.expiresAt);
     status.textContent = '後端驗證通過，你是管理員。登入有效到 ' + new Date(login.expiresAt).toLocaleString('zh-TW') + '。';
     status.className = 'status ok';
     showTools();
@@ -212,11 +280,12 @@ $('login').addEventListener('click', async () => {
   } catch (e) {
     status.textContent = '登入沒完成：' + (e && e.message ? e.message : e) + '。後端免費版閒置會睡，第一次連等約一分鐘再試。';
     status.className = 'status bad';
-  }
+  } finally { btn.disabled = false; }
 });
 $('logout').addEventListener('click', () => {
   token = '';
   sessionStorage.removeItem('eat.adminToken');
+  sessionStorage.removeItem('eat.adminExpiresAt');
   status.textContent = '已登出。';
   status.className = 'status';
   showTools();
@@ -225,6 +294,16 @@ $('reload').addEventListener('click', () => loadCatalog().catch(e => { toolStatu
 
 const editorStatus = $('editor-status');
 let editingId = null;
+let editorDirty = false;
+$('editor').addEventListener('input', () => { editorDirty = true; });
+window.addEventListener('beforeunload', (e) => { if (editorDirty) { e.preventDefault(); e.returnValue = ''; } });
+$('f-summary').addEventListener('input', () => {
+  $('summary-count').textContent = '（' + $('f-summary').value.length + ' 字）';
+});
+$('f-nameEn').addEventListener('input', () => {
+  if (editingId || $('f-id').value) return;
+  $('f-id').value = $('f-nameEn').value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+});
 function fillCategories(selected) {
   const sel = $('f-category');
   sel.innerHTML = '';
@@ -257,6 +336,9 @@ function fillForm(s) {
   $('f-p180').value = planAmount(s, 180); $('f-p1y').value = planAmount(s, 365);
   $('f-pperp').value = planAmount(s, 0, true);
   $('delete-strategy').hidden = false;
+  $('duplicate-strategy').hidden = false;
+  editorDirty = false;
+  $('summary-count').textContent = '（' + $('f-summary').value.length + ' 字）';
   $('editor').scrollIntoView({ behavior: 'smooth' });
 }
 function clearForm() {
@@ -267,6 +349,8 @@ function clearForm() {
   $('f-status').value = 'draft';
   $('f-p30').value = '200'; $('f-p90').value = '540'; $('f-p180').value = '960'; $('f-p1y').value = '1800'; $('f-pperp').value = '4000';
   $('delete-strategy').hidden = true;
+  $('duplicate-strategy').hidden = true;
+  editorDirty = false;
   fillCategories();
 }
 function makePlans(id) {
@@ -306,6 +390,15 @@ $('save-strategy').addEventListener('click', async () => {
       const i = line.indexOf('=');
       return i > 0 ? { label: line.slice(0, i).trim(), value: line.slice(i + 1).trim() } : { label: '說明', value: line };
     });
+    for (const fid of ['f-p30', 'f-p90', 'f-p180', 'f-p1y', 'f-pperp']) {
+      const v = $(fid).value.trim();
+      $(fid).classList.toggle('invalid', v !== '' && !AMOUNT_OK(v));
+      if (v !== '' && !AMOUNT_OK(v)) throw new Error('授權價格要填非負數字，例如 200');
+    }
+    const p30 = Number($('f-p30').value), p90 = Number($('f-p90').value);
+    if (p30 > 0 && p90 > p30 * 3) {
+      if (!confirm('90 天價格比月租乘 3 還貴，買家不會選這個方案。確定這樣存？')) return;
+    }
     const existing = catalog.strategies.find(s => s.id === id);
     if (!editingId && existing) throw new Error('這個 ID 已存在，要改它請按列表的編輯');
     const template = existing || catalog.strategies[0] || {};
@@ -317,7 +410,7 @@ $('save-strategy').addEventListener('click', async () => {
       name: $('f-name').value.trim(),
       nameEn: $('f-nameEn').value.trim(),
       code: $('f-code').value.trim(),
-      symbols: $('f-symbols').value.split(',').map(x => x.trim()).filter(Boolean),
+      symbols: $('f-symbols').value.split(',').map(x => x.trim().toUpperCase()).filter(Boolean),
       timeframe: $('f-timeframe').value.trim() || 'H1',
       summary: $('f-summary').value.trim(),
       details,
@@ -326,6 +419,7 @@ $('save-strategy').addEventListener('click', async () => {
     if (existing) catalog.strategies[catalog.strategies.indexOf(existing)] = strategy;
     else catalog.strategies.push(strategy);
     await saveCatalog(catalog, (existing ? '已更新' : '已新增') + '策略「' + strategy.name + '」到後端。');
+    editorDirty = false;
     fillForm(strategy);
   } catch (e) {
     editorStatus.textContent = '儲存沒完成：' + e.message;
@@ -353,8 +447,81 @@ $('export-catalog').addEventListener('click', async () => {
   } catch (e) { editorStatus.textContent = '匯出沒完成：' + e.message; editorStatus.className = 'status bad'; }
 });
 
+$('duplicate-strategy').addEventListener('click', () => {
+  if (!editingId) return;
+  const name = $('f-name').value;
+  editingId = null;
+  $('f-id').disabled = false;
+  $('f-id').value = '';
+  $('f-name').value = name + '（副本）';
+  $('f-status').value = 'draft';
+  $('editor-title').textContent = '新增策略（複製）';
+  $('delete-strategy').hidden = true;
+  $('duplicate-strategy').hidden = true;
+  editorStatus.textContent = '已複製內容，請填新 ID 後儲存。預設草稿狀態，不會直接上架。';
+  editorStatus.className = 'status';
+  $('f-id').focus();
+});
+$('export-full').addEventListener('click', async () => {
+  try {
+    const catalog = await call('/api/v1/admin/catalog');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(catalog, null, 2) + '\n'], { type: 'application/json' }));
+    a.download = 'catalog.full.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  } catch (e) { editorStatus.textContent = '匯出沒完成：' + e.message; editorStatus.className = 'status bad'; }
+});
+$('import-catalog').addEventListener('click', () => $('import-file').click());
+$('import-file').addEventListener('change', async (ev) => {
+  const file = ev.target.files[0];
+  ev.target.value = '';
+  if (!file) return;
+  try {
+    const parsed = JSON.parse(await file.text());
+    if (!parsed || !Array.isArray(parsed.strategies) || !Array.isArray(parsed.categories) || !Array.isArray(parsed.modules)) {
+      throw new Error('這個檔案不是目錄 JSON（缺 categories / strategies / modules）');
+    }
+    if (!confirm('匯入會整份取代後端目錄（' + parsed.strategies.length + ' 支策略）。確定匯入？')) return;
+    await saveCatalog({ schemaVersion: 1, categories: parsed.categories, strategies: parsed.strategies, modules: parsed.modules }, '目錄匯入完成。');
+    clearForm();
+  } catch (e) {
+    editorStatus.textContent = '匯入沒完成：' + e.message;
+    editorStatus.className = 'status bad';
+  }
+});
+
 showTools();
-if (token) { status.textContent = '後端管理員已登入（這個分頁有效）。'; status.className = 'status ok'; loadCatalog().catch(() => {}); }
+if (token) {
+  const exp = sessionStorage.getItem('eat.adminExpiresAt');
+  if (exp && Date.now() > Date.parse(exp)) {
+    token = '';
+    sessionStorage.removeItem('eat.adminToken');
+    sessionStorage.removeItem('eat.adminExpiresAt');
+    showTools();
+    status.textContent = '登入已過期，請重新簽名登入。';
+    status.className = 'status bad';
+  } else {
+    status.textContent = '後端管理員已登入（這個分頁有效）' + (exp ? '，有效到 ' + new Date(exp).toLocaleString('zh-TW') : '') + '。';
+    status.className = 'status ok';
+    loadCatalog().catch(() => {});
+  }
+}
+// Backend health dot: free tier sleeps when idle; say so instead of
+// letting the first login click look broken.
+(async () => {
+  const dot = $('health-dot'), text = $('health-text');
+  try {
+    const r = await fetch(base() + '/health', { signal: AbortSignal.timeout(15000) });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    dot.className = 'dot on';
+    text.textContent = '後端正常運作中';
+  } catch {
+    dot.className = 'dot off';
+    text.textContent = '後端目前沒回應（免費版閒置會睡，登入時會自動醒，約等一分鐘）';
+  }
+})();
+$('search').addEventListener('input', () => { if (currentCatalog) loadCatalog().catch(() => {}); });
 </script>
 </body>
 </html>
