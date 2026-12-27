@@ -1948,17 +1948,7 @@ EAT 代幣 <a href="https://sepolia.etherscan.io/address/0xAdadB8C1F0c6Ece2069c4
 <h3>我的錢包</h3>
 <button type="button" id="eat-chain-connect">連接 MetaMask（切到 Sepolia）</button>
 <div id="eat-chain-wallet" class="note">尚未連接</div>
-<h3>買網格解套授權（策略編號 7）</h3>
-<label>期限
-<select id="eat-chain-months">
-<option value="1">1 個月（200 EAT）</option>
-<option value="3">3 個月（600 EAT）</option>
-<option value="6">6 個月（1200 EAT）</option>
-<option value="12">12 個月（2400 EAT）</option>
-<option value="0">買斷永久（4000 EAT）</option>
-</select></label>
-<button type="button" id="eat-chain-buy">購買授權</button>
-<p class="note">分潤照合約走：提供者 60%、平台 30%、質押池 10%。鏈上以月租乘月數計價，和商城示範方案的折扣價不同。第一次買會先送一筆 approve 授權扣款，再送購買，MetaMask 會跳兩次確認。</p>
+<p class="note">買策略授權請到策略頁面操作，這裡只管錢包餘額與質押。</p>
 <h3>質押 EAT</h3>
 <label>數量 <input id="eat-chain-stake-amt" type="number" min="0" step="any" value="100" style="width:110px"> EAT</label>
 <button type="button" id="eat-chain-stake">質押</button>
@@ -2086,7 +2076,7 @@ EAT 代幣 <a href="https://sepolia.etherscan.io/address/0xAdadB8C1F0c6Ece2069c4
     }
   };
   $('eat-chain-connect').addEventListener('click', guard(async () => { status.textContent = '已連接，網路是 Sepolia。'; }));
-  $('eat-chain-buy').addEventListener('click', guard(async () => {
+  $('eat-chain-buy') && $('eat-chain-buy').addEventListener('click', guard(async () => {
     const months = BigInt($('eat-chain-months').value);
     if (!chainPrice) await refreshPublic();
     if (!chainPrice) throw new Error('讀不到鏈上價格，請稍後再試');
@@ -2211,7 +2201,7 @@ EAT 代幣 <a href="https://sepolia.etherscan.io/address/0xAdadB8C1F0c6Ece2069c4
     }
   }
   btn.addEventListener('click', function () {
-    if (account) { location.hash = '#chain'; var l = document.querySelector('a[data-nav="chain"]'); if (l) l.click(); }
+    if (account) { var l = document.querySelector('a[data-nav="chain"]'); if (l) l.click(); }
     else connect();
   });
   function mountCard() {
@@ -2252,6 +2242,76 @@ EAT 代幣 <a href="https://sepolia.etherscan.io/address/0xAdadB8C1F0c6Ece2069c4
       if (accounts && accounts[0]) { account = accounts[0]; render(); refreshBalance().catch(function () {}); }
     }).catch(function () {});
   }
+})();
+</script>
+
+<script>
+(function () {
+  var EAT = '0xAdadB8C1F0c6Ece2069c4210EbaeB8Bd7da37106';
+  var LM = '0x1ACf3103C4f7400651d3dFd468f9368b7f215ca7';
+  var STRATEGY_ID = 7n;
+  var style = document.createElement('style');
+  style.textContent = '#eat-real-buy{border:1px solid #333842;border-radius:14px;padding:20px;margin:20px 0;background:#1d2026;color:#ece7dd}' +
+    '#eat-real-buy h2{margin:0 0 8px;font-size:18px}' +
+    '#eat-real-buy select{padding:8px;border-radius:6px;background:#121317;color:#ece7dd;border:1px solid #333842;margin:0 8px}' +
+    '#eat-real-buy button{background:#ae592f;color:#fff;border:0;border-radius:6px;padding:9px 16px;font-size:14px;cursor:pointer}' +
+    '#eat-real-buy .note{color:#a49c8d;font-size:13px}';
+  document.head.appendChild(style);
+  function pad(n) { return n.toString(16).padStart(64, '0'); }
+  function padAddr(a) { return a.slice(2).toLowerCase().padStart(64, '0'); }
+  async function sendTx(to, data) {
+    var accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+    var from = accounts[0];
+    try { await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0xaa36a7' }] }); } catch (e) {}
+    var hash = await window.ethereum.request({ method: 'eth_sendTransaction', params: [{ from: from, to: to, data: data }] });
+    for (var i = 0; i < 60; i++) {
+      var receipt = await window.ethereum.request({ method: 'eth_getTransactionReceipt', params: [hash] });
+      if (receipt) {
+        if (receipt.status === '0x0') throw new Error('交易失敗（revert）');
+        return hash;
+      }
+      await new Promise(function (r) { setTimeout(r, 2000); });
+    }
+    return hash;
+  }
+  function mount() {
+    if (!/grid-recovery/.test(location.hash)) return;
+    if (document.getElementById('eat-real-buy')) return;
+    var host = document.querySelector('main');
+    if (!host) return;
+    var card = document.createElement('section');
+    card.id = 'eat-real-buy';
+    card.innerHTML = '<h2>用真實錢包購買授權（Sepolia 測試網）</h2>' +
+      '<p class="note">這是真的鏈上交易，用測試網 EAT，沒有真錢價值。分潤照合約走：提供者 60%、平台 30%、質押池 10%。鏈上以月租乘月數計價，和上方示範方案折扣價不同。第一次買 MetaMask 會跳兩次確認（approve 加購買）。</p>' +
+      '<label>期限<select id="eat-buy-months">' +
+      '<option value="1">1 個月（200 EAT）</option><option value="3">3 個月（600 EAT）</option>' +
+      '<option value="6">6 個月（1200 EAT）</option><option value="12">12 個月（2400 EAT）</option>' +
+      '<option value="0">買斷永久（4000 EAT）</option></select></label>' +
+      '<button type="button" id="eat-buy-btn">連接錢包並購買</button>' +
+      '<p class="note" id="eat-buy-status" aria-live="polite"></p>';
+    host.appendChild(card);
+    card.querySelector('#eat-buy-btn').addEventListener('click', async function () {
+      var status = card.querySelector('#eat-buy-status');
+      var btn = card.querySelector('#eat-buy-btn');
+      if (!window.ethereum) { status.textContent = '沒偵測到 MetaMask，請用電腦 Chrome。'; return; }
+      btn.disabled = true;
+      try {
+        var months = BigInt(card.querySelector('#eat-buy-months').value);
+        var price = months === 0n ? 4000n : 200n * months;
+        var amount = price * (10n ** 18n);
+        status.textContent = '先送 approve 授權扣款，請在 MetaMask 確認…';
+        await sendTx(EAT, '0x095ea7b3' + padAddr(LM) + pad(amount));
+        status.textContent = '再送購買交易，請在 MetaMask 確認…';
+        var hash = await sendTx(LM, '0x98d44535' + pad(STRATEGY_ID) + pad(months));
+        status.innerHTML = '購買完成。交易：<a href="https://sepolia.etherscan.io/tx/' + hash + '" target="_blank" rel="noopener">' + hash.slice(0, 18) + '…</a>';
+      } catch (e) {
+        status.textContent = e && e.code === 4001 ? '你在 MetaMask 取消了，沒扣款。' : '購買沒完成：' + (e.message || e);
+      } finally { btn.disabled = false; }
+    });
+  }
+  mount();
+  new MutationObserver(mount).observe(document.body, { childList: true, subtree: true });
+  window.addEventListener('hashchange', mount);
 })();
 </script>
 
