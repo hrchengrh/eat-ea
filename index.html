@@ -2153,4 +2153,106 @@ EAT 代幣 <a href="https://sepolia.etherscan.io/address/0xAdadB8C1F0c6Ece2069c4
 })();
 </script>
 
+<script>
+(function () {
+  var EAT = '0xAdadB8C1F0c6Ece2069c4210EbaeB8Bd7da37106';
+  var account = null, balance = null;
+  var style = document.createElement('style');
+  style.textContent = '#eat-wallet-btn{margin-left:12px;padding:8px 14px;border-radius:99px;border:1px solid #ae592f;background:transparent;color:#ece7dd;font-size:14px;cursor:pointer;white-space:nowrap}' +
+    '#eat-wallet-btn:hover{background:#ae592f;color:#fff}' +
+    '#eat-real-wallet{border:1px solid #333842;border-radius:14px;padding:20px;margin:0 0 20px;background:#1d2026;color:#ece7dd}' +
+    '#eat-real-wallet h2{margin:0 0 8px;font-size:18px}' +
+    '#eat-real-wallet .mono{font-family:ui-monospace,Menlo,monospace;font-size:12px;word-break:break-all;color:#a49c8d}' +
+    '#eat-real-wallet button{background:#ae592f;color:#fff;border:0;border-radius:6px;padding:8px 14px;font-size:14px;cursor:pointer;margin:10px 8px 0 0}';
+  document.head.appendChild(style);
+  var btn = document.createElement('button');
+  btn.id = 'eat-wallet-btn';
+  btn.type = 'button';
+  btn.textContent = '連接錢包';
+  function mountBtn() {
+    var nav = document.querySelector('header nav') || document.querySelector('header');
+    if (nav && !document.getElementById('eat-wallet-btn')) nav.appendChild(btn);
+  }
+  function short(a) { return a.slice(0, 6) + '…' + a.slice(-4); }
+  function render() {
+    btn.textContent = account ? (short(account) + (balance !== null ? ' · ' + balance + ' EAT' : '')) : '連接錢包';
+    var card = document.getElementById('eat-real-wallet');
+    if (card) {
+      card.querySelector('[data-rw-status]').textContent = account
+        ? '已連接 ' + account + '（Sepolia 測試網）'
+        : '尚未連接。連上 MetaMask 後，這裡顯示你錢包裡真實的測試網 EAT，不是示範錢包的假餘額。';
+      card.querySelector('[data-rw-balance]').textContent = account && balance !== null ? balance + ' EAT' : '—';
+    }
+  }
+  async function refreshBalance() {
+    if (!account || !window.ethereum) return;
+    var data = '0x70a08231' + account.slice(2).toLowerCase().padStart(64, '0');
+    var hex = await window.ethereum.request({ method: 'eth_call', params: [{ to: EAT, data: data }, 'latest'] });
+    var wei = BigInt(hex);
+    balance = (Number(wei) / 1e18).toLocaleString('zh-TW', { maximumFractionDigits: 2 });
+    render();
+  }
+  async function connect() {
+    if (!window.ethereum) { alert('沒偵測到 MetaMask，請用電腦 Chrome 並安裝 MetaMask 擴充功能。'); return; }
+    try {
+      var accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+      account = accounts[0];
+      try {
+        await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0xaa36a7' }] });
+      } catch (e) {
+        if (e && e.code === 4902) {
+          await window.ethereum.request({ method: 'wallet_addEthereumChain', params: [{ chainId: '0xaa36a7', chainName: 'Sepolia', nativeCurrency: { name: 'Sepolia ETH', symbol: 'ETH', decimals: 18 }, rpcUrls: ['https://ethereum-sepolia-rpc.publicnode.com'], blockExplorerUrls: ['https://sepolia.etherscan.io'] }] });
+        }
+      }
+      render();
+      await refreshBalance();
+    } catch (e) {
+      if (e && e.code !== 4001) alert('連接沒完成：' + (e.message || e));
+    }
+  }
+  btn.addEventListener('click', function () {
+    if (account) { location.hash = '#chain'; var l = document.querySelector('a[data-nav="chain"]'); if (l) l.click(); }
+    else connect();
+  });
+  function mountCard() {
+    if (!/funds/.test(location.hash)) return;
+    if (document.getElementById('eat-real-wallet')) { render(); return; }
+    var host = document.querySelector('main');
+    if (!host) return;
+    var card = document.createElement('section');
+    card.id = 'eat-real-wallet';
+    card.innerHTML = '<h2>真實錢包（MetaMask · Sepolia 測試網）</h2>' +
+      '<p data-rw-status></p>' +
+      '<p>真實 EAT 餘額：<b data-rw-balance>—</b></p>' +
+      '<p class="mono">EAT 合約 ' + EAT + '。測試網代幣沒有真錢價值。下方示範錢包是練習用的假餘額，兩者分開。</p>' +
+      '<button type="button" data-rw-connect>連接 MetaMask</button>' +
+      '<button type="button" data-rw-chain>買授權 / 質押（鏈上 EAT）</button>';
+    host.insertBefore(card, host.firstChild);
+    card.querySelector('[data-rw-connect]').addEventListener('click', connect);
+    card.querySelector('[data-rw-chain]').addEventListener('click', function () {
+      var l = document.querySelector('a[data-nav="chain"]');
+      if (l) l.click(); else location.hash = '#chain';
+    });
+    render();
+  }
+  mountBtn();
+  mountCard();
+  new MutationObserver(function () { mountBtn(); mountCard(); }).observe(document.body, { childList: true, subtree: true });
+  window.addEventListener('hashchange', mountCard);
+  if (window.ethereum && window.ethereum.on) {
+    window.ethereum.on('accountsChanged', function (accounts) {
+      account = accounts && accounts[0] ? accounts[0] : null;
+      balance = null;
+      render();
+      if (account) refreshBalance().catch(function () {});
+    });
+  }
+  if (window.ethereum) {
+    window.ethereum.request({ method: 'eth_accounts' }).then(function (accounts) {
+      if (accounts && accounts[0]) { account = accounts[0]; render(); refreshBalance().catch(function () {}); }
+    }).catch(function () {});
+  }
+})();
+</script>
+
 </body></html>
