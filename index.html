@@ -2165,7 +2165,8 @@ EAT 代幣 <a href="https://sepolia.etherscan.io/address/0xAdadB8C1F0c6Ece2069c4
   }
   function short(a) { return a.slice(0, 6) + '…' + a.slice(-4); }
   function render() {
-    btn.textContent = account ? (short(account) + (balance !== null ? ' · ' + balance + ' EAT' : '')) : '連接錢包';
+    var label = account ? (short(account) + (balance !== null ? ' · ' + balance + ' EAT' : '')) : '連接錢包';
+    if (btn.textContent !== label) btn.textContent = label;
     var card = document.getElementById('eat-real-wallet');
     if (card) {
       card.querySelector('[data-rw-status]').textContent = account
@@ -2206,7 +2207,7 @@ EAT 代幣 <a href="https://sepolia.etherscan.io/address/0xAdadB8C1F0c6Ece2069c4
   });
   function mountCard() {
     if (!/funds/.test(location.hash)) return;
-    if (document.getElementById('eat-real-wallet')) { render(); return; }
+    if (document.getElementById('eat-real-wallet')) return;
     var host = document.querySelector('main');
     if (!host) return;
     var card = document.createElement('section');
