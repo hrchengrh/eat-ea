@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import crypto from 'crypto';
-import { getDb, saveDb, uid, Mt5Binding } from '../store';
+import { getDb, saveDb, uid, Mt5Binding, Mt5Deal } from '../store';
+import { liveStats, dealsCsv } from '../liveStats';
 
 export const mt5Router = Router();
 
@@ -24,6 +25,8 @@ const reportSchema = z.object({
     time: z.string().max(40).optional(),
   }).passthrough().optional(),
   trades: z.array(z.object({}).passthrough()).max(500).optional(),
+  deals: z.array(z.object({}).passthrough()).max(1000).optional(),
+  positions: z.array(z.object({}).passthrough()).max(500).optional(),
   balance: z.number().optional(),
   equity: z.number().optional(),
 });
@@ -53,7 +56,7 @@ const tokenHash = (t: string) => crypto.createHash('sha256').update(t).digest('h
 
 // Never expose the encrypted password or the report-token hash.
 function publicBinding(b: Mt5Binding) {
-  const { investorPasswordEnc, reportTokenHash, ...rest } = b as any;
+  const { investorPasswordEnc, reportTokenHash, deals, equityPoints, ...rest } = b as any;
   return { ...rest, hasInvestorPassword: !!investorPasswordEnc };
 }
 
@@ -111,16 +114,67 @@ mt5Router.post('/report', (req, res) => {
     return res.status(401).json({ error: 'token 不正確' });
   }
   const now = new Date().toISOString();
-  const count = p.data.trades?.length ?? 1;
-  if (!b.startedAt) { b.startedAt = now; b.status = 'running'; }
-  b.tradeCount = (b.tradeCount || 0) + count;
+  const incoming: any[] = p.data.deals || p.data.trades || (p.data.trade ? [p.data.trade] : []);
+  b.deals = b.deals || [];
+  const seen = new Set(b.deals.map(d => d.ticket));
+  let added = 0;
+  for (const t of incoming) {
+    const ticket = String(t.ticket ?? '');
+    if (!ticket || seen.has(ticket)) continue;
+    seen.add(ticket);
+    const deal: Mt5Deal = {
+      ticket,
+      symbol: String(t.symbol || '').slice(0, 32),
+      type: String(t.type || 'buy').slice(0, 16),
+      volume: Number(t.volume) || 0,
+      profit: Number(t.profit) || 0,
+      commission: Number(t.commission) || 0,
+      swap: Number(t.swap) || 0,
+      price: t.price !== undefined ? Number(t.price) : undefined,
+      time: String(t.time || now).slice(0, 40),
+    };
+    b.deals.push(deal);
+    added++;
+  }
+  if (b.deals.length > 20000) b.deals = b.deals.slice(-20000);
+  if (p.data.positions) {
+    b.positions = p.data.positions.map((x: any) => ({
+      ticket: String(x.ticket ?? ''), symbol: String(x.symbol || '').slice(0, 32),
+      type: String(x.type || 'buy').slice(0, 16), volume: Number(x.volume) || 0,
+      profit: Number(x.profit) || 0, priceOpen: x.priceOpen !== undefined ? Number(x.priceOpen) : undefined,
+    }));
+  }
+  if (!b.startedAt && (added > 0 || incoming.length > 0)) { b.startedAt = now; b.status = 'running'; }
+  b.tradeCount = b.deals.filter(d => d.type !== 'balance').length;
   b.lastReportAt = now;
   if (p.data.balance !== undefined) b.lastBalance = p.data.balance;
-  if (p.data.equity !== undefined) b.lastEquity = p.data.equity;
+  if (p.data.equity !== undefined) {
+    b.lastEquity = p.data.equity;
+    b.equityPoints = b.equityPoints || [];
+    const last = b.equityPoints[b.equityPoints.length - 1];
+    if (!last || Math.abs(last.equity - p.data.equity) > 0.005) {
+      b.equityPoints.push({ time: now, equity: p.data.equity, balance: p.data.balance });
+      if (b.equityPoints.length > 2000) b.equityPoints = b.equityPoints.slice(-2000);
+    }
+  }
   saveDb();
   res.json(publicBinding(b));
 });
 
 mt5Router.get('/bindings/:user', (req, res) => {
   res.json(getDb().mt5Bindings.filter(b => b.user === req.params.user).map(publicBinding));
+});
+
+
+// Public, anonymised live stats for a strategy page.
+mt5Router.get('/:id/live-stats', (req, res) => {
+  const bindings = getDb().mt5Bindings.filter(b => b.strategyId === req.params.id);
+  res.json({ strategyId: req.params.id, ...liveStats(bindings) });
+});
+
+mt5Router.get('/:id/live-report.csv', (req, res) => {
+  const bindings = getDb().mt5Bindings.filter(b => b.strategyId === req.params.id);
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="${req.params.id}-live-report.csv"`);
+  res.send(dealsCsv(bindings));
 });

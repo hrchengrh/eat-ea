@@ -101,3 +101,8 @@ Reversion, JPY Carry Trend, Nasdaq Scalper).
 - `GET /api/mt5/bindings/:user`：查綁定狀態（不含密碼與 token）。
 
 目前後端不會主動連 MT5 伺服器讀數據；數據由 EA 透過回報端點送入。
+
+## MT5 實盤數據
+- POST /api/v1/mt5/report：橋接程式回報 {bindingId, token, balance, equity, positions[], deals[]}，deals 以 ticket 去重，第一筆開始計時。
+- GET /api/v1/strategies/:id/live-stats：公開匿名統整（帳號數、總營利、勝率、筆數、最大回撤、月營利、淨值曲線、持倉）。
+- GET /api/v1/strategies/:id/live-report.csv：營利報表下載（Time,Ticket,Symbol,Type,Volume,Price,Commission,Swap,Profit）。

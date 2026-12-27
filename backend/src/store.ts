@@ -16,6 +16,12 @@ export interface Mt5Binding {
   status?: 'waiting' | 'running'; startedAt?: string | null;
   tradeCount?: number; lastReportAt?: string | null;
   lastBalance?: number; lastEquity?: number;
+  deals?: Mt5Deal[]; equityPoints?: { time: string; equity: number; balance?: number }[];
+  positions?: { ticket: string; symbol: string; type: string; volume: number; profit: number; priceOpen?: number }[];
+}
+export interface Mt5Deal {
+  ticket: string; symbol: string; type: string; volume: number;
+  profit: number; commission?: number; swap?: number; price?: number; time: string;
 }
 export interface Stake { id: string; user: string; amountEAT: number; createdAt: string; }
 export interface MiningSession { id: string; user: string; strategyId: string; hoursRun: number; live: boolean; rewardEAT: number; minersAtTime: number; totalEventsAtTime: number; createdAt: string; }

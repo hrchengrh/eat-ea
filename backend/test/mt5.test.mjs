@@ -62,6 +62,34 @@ try {
   assert.strictEqual(list[0].hasInvestorPassword, true);
   console.log('✓ bindings list strips secrets');
 
+
+  // live stats aggregation: deals deduped by ticket, win rate / monthly / drawdown
+  r = await post('/api/v1/mt5/report', { bindingId: id, token: reportToken, equity: 25100, deals: [
+    { ticket: 2001, symbol: 'AUDCAD', type: 'buy', volume: 0.04, profit: 100, commission: -1, time: '2026-11-05T10:00:00Z' },
+    { ticket: 2002, symbol: 'AUDCAD', type: 'sell', volume: 0.04, profit: -50, time: '2026-11-20T10:00:00Z' },
+    { ticket: 2003, symbol: 'AUDCAD', type: 'buy', volume: 0.04, profit: 30, time: '2026-12-03T10:00:00Z' },
+    { ticket: 2001, symbol: 'AUDCAD', type: 'buy', volume: 0.04, profit: 100, time: '2026-11-05T10:00:00Z' },
+  ], positions: [{ ticket: 3001, symbol: 'AUDCAD', type: 'buy', volume: 0.04, profit: 5 }] });
+  assert.strictEqual(r.status, 200);
+  const stats = await (await fetch(`${BASE}/api/v1/strategies/grid-recovery/live-stats`)).json();
+  assert.strictEqual(stats.accountCount, 1);
+  assert.ok(stats.tradeCount >= 3);
+  assert.ok(!JSON.stringify(stats).includes('12345678'), 'account number anonymised');
+  assert.ok(!JSON.stringify(stats).includes('alice'), 'user anonymised');
+  const nov = stats.monthlyProfit.find(m => m.month === '2026-11');
+  assert.ok(nov && Math.abs(nov.profit - 49) < 0.01, 'nov profit 49, got ' + JSON.stringify(stats.monthlyProfit));
+  assert.ok(stats.winRate > 0 && stats.winRate < 100);
+  assert.ok(Array.isArray(stats.equityCurve) && stats.equityCurve.length >= 1);
+  assert.strictEqual(stats.openPositions, 1);
+  console.log('✓ live-stats aggregation + anonymisation');
+
+  const csvRes = await fetch(`${BASE}/api/v1/strategies/grid-recovery/live-report.csv`);
+  const csv = await csvRes.text();
+  assert.ok(csv.startsWith('Time,Ticket,Symbol,Type,Volume,Price,Commission,Swap,Profit'));
+  assert.ok(csv.includes('2001') && csv.includes('AUDCAD'));
+  assert.ok(!csv.includes('12345678'));
+  console.log('✓ live-report.csv format');
+
   console.log('mt5.test.mjs: all checks passed');
 } finally {
   server.kill();

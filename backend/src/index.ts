@@ -71,6 +71,7 @@ app.use('/api/licenses', licensesRouter);
 app.use('/api/license', licensesRouter); // /api/license/check shares the router
 app.use('/api/mt5', mt5Router);
 app.use('/api/v1/mt5', mt5Router);
+app.use('/api/v1/strategies', mt5Router); // live-stats / live-report.csv
 app.use('/api/staking', stakingRouter);
 app.use('/api/mining', miningRouter);
 app.use('/api/ai', aiRouter);
