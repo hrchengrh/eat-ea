@@ -3,6 +3,7 @@ import { issueNonce, verifyLogin, issueToken, requireAdmin, isAdminAddress } fro
 import { getCatalog, setCatalog, validateCatalogShape, catalogUpdatedAt } from '../catalog';
 import { getDb, saveDb, uid } from '../store';
 import { rateLimit } from '../rateLimit';
+import { listAiKeys, addAiKey, deleteAiKey, resetAiKey } from '../ai/keyPool';
 
 export const adminRouter = Router();
 
@@ -96,6 +97,44 @@ adminRouter.patch('/strategies/:id', (req, res) => {
   setCatalog(catalog);
   audit(req, `管理員修改策略 ${strategy.id}${status !== undefined ? ` 狀態=${status}` : ''}${planUpdates.length ? ` 價格 ${planUpdates.map(u => `${u.plan.id}=${u.amount}`).join(', ')}` : ''}`);
   res.json({ ok: true, strategy: { id: strategy.id, status: strategy.status, plans: strategy.plans }, updatedAt: catalogUpdatedAt() });
+});
+
+// AI key pool (NKUST iAI). Keys are pasted here by the admin only, stored
+// AES-256-GCM encrypted, and only ever returned masked.
+adminRouter.get('/ai-keys', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ keys: listAiKeys() });
+});
+
+adminRouter.post('/ai-keys', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const { label, apiKey, model } = req.body ?? {};
+  if (typeof label !== 'string' || !label.trim() || label.length > 80) {
+    return res.status(400).json({ error: 'label 必填（例如同學名字，方便辨認額度是誰的）' });
+  }
+  if (typeof apiKey !== 'string' || apiKey.trim().length < 8 || apiKey.length > 512) {
+    return res.status(400).json({ error: 'apiKey 格式不對' });
+  }
+  if (model !== undefined && (typeof model !== 'string' || !/^[A-Za-z0-9._-]{1,64}$/.test(model))) {
+    return res.status(400).json({ error: 'model 格式不對' });
+  }
+  const result = addAiKey(label.trim(), apiKey.trim(), model);
+  if (!result.ok) return res.status(result.status).json({ error: result.error });
+  audit(req, `管理員新增 AI 金鑰「${label.trim()}」（${result.key.masked}）`);
+  res.status(201).json({ ok: true, key: result.key });
+});
+
+adminRouter.delete('/ai-keys/:id', (req, res) => {
+  if (!deleteAiKey(req.params.id)) return res.status(404).json({ error: '找不到這把金鑰' });
+  audit(req, `管理員刪除 AI 金鑰 ${req.params.id}`);
+  res.json({ ok: true });
+});
+
+// Re-enable an exhausted/invalid key (e.g. quota refilled next month).
+adminRouter.post('/ai-keys/:id/reset', (req, res) => {
+  if (!resetAiKey(req.params.id)) return res.status(404).json({ error: '找不到這把金鑰' });
+  audit(req, `管理員重新啟用 AI 金鑰 ${req.params.id}`);
+  res.json({ ok: true });
 });
 
 // Overview numbers for the admin panel.

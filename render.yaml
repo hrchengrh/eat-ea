@@ -21,6 +21,8 @@ services:
         generateValue: true
       - key: MT5_SECRET_KEY
         generateValue: true
+      - key: AI_SECRET_KEY
+        generateValue: true
       - key: ATTESTER_PRIVATE_KEY
         sync: false
       - key: SEPOLIA_RPC_URL

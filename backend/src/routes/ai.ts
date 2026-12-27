@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { getDb, saveDb, uid } from '../store';
-import { AI_EA_SKILL_PROMPT } from '../ai/skillPrompt';
+import { generateViaKeyPool } from '../ai/keyPool';
 import { generateTemplateEA } from '../mql5/templateGenerator';
 import { backtestPass, BACKTEST_THRESHOLDS } from '../lib';
 
@@ -24,53 +24,84 @@ aiRouter.post('/buy-credits', (req, res) => {
   res.json({ user: p.data.user, creditsBought: credits, balance: bal.credits });
 });
 
-// POST /api/ai/generate {user, idea, iaiApiKey?}
-// Charges AI credits FIRST (1200), then calls NKUST iAI; fallback = template.
+// POST /api/v1/ai/generate {user, idea, symbol?, timeframe?, wallet?, paymentTxHash?}
+// Pricing (unchanged): 3 free generations per user per Taipei day, then
+// 10 EAT each — paid on-chain first and verified via /verify-payment, the
+// tx is consumed here exactly once. Legacy AI credits (1200 = 12 EAT) are
+// still accepted. Generation itself is proxied to NKUST iAI through the
+// admin-managed key pool (src/ai/keyPool.ts); no key ever reaches the
+// browser. If the pool is empty/exhausted, a clearly-labelled local
+// template is returned instead of pretending the AI ran.
+export const AI_FREE_PER_DAY = 3;
+const taipeiDay = (ms: number) => Math.floor((ms + 8 * 3600_000) / 86400_000);
+
 aiRouter.post('/generate', async (req, res) => {
-  const p = z.object({ user: z.string().min(1).max(128), idea: z.string().min(1).max(2000), iaiApiKey: z.string().max(512).optional(), model: z.string().regex(/^[A-Za-z0-9._-]{1,64}$/).optional() }).safeParse(req.body);
+  const p = z.object({
+    user: z.string().min(1).max(128),
+    idea: z.string().min(1).max(2000),
+    symbol: z.string().regex(/^[A-Za-z0-9._-]{1,16}$/).optional(),
+    timeframe: z.string().regex(/^[A-Za-z0-9]{1,8}$/).optional(),
+    wallet: z.string().regex(/^0x[0-9a-fA-F]{40}$/).optional(),
+    paymentTxHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/).optional(),
+  }).safeParse(req.body);
   if (!p.success) return res.status(400).json({ error: 'user and idea required' });
   const { user, idea } = p.data;
+  const symbol = (p.data.symbol || 'XAUUSD').toUpperCase();
+  const timeframe = (p.data.timeframe || 'M15').toUpperCase();
   const db = getDb();
-  const row = db.aiCredits.find(c => c.user === user);
-  if (!row || row.credits < EA_GENERATION_COST_CREDITS) {
-    return res.status(402).json({ error: `EA generation costs ${EA_GENERATION_COST_CREDITS} AI credits (12 EAT). Balance: ${row?.credits ?? 0}. Buy credits first via POST /api/ai/buy-credits.` });
-  }
-  row.credits -= EA_GENERATION_COST_CREDITS; // charge FIRST, before any iAI call
+  db.chainPayments = db.chainPayments ?? [];
 
-  const iaiKey = p.data.iaiApiKey || process.env.IAI_API_KEY || '';
-  const base = (process.env.IAI_BASE_URL || 'https://www.iai.nkust.edu.tw/aihub').replace(/\/$/, '');
-  const model = p.data.model || process.env.IAI_MODEL || 'Furen-coder';
-  let code = ''; let engine: 'iai' | 'template-fallback' = 'template-fallback'; let warning = '';
-
-  if (iaiKey) {
-    try {
-      // NOTE: the user's iAI key is sent only as an Authorization header to iAI.
-      // It is NEVER logged or stored.
-      const r = await fetch(`${base}/v1/chat/completions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${iaiKey}` },
-        body: JSON.stringify({ model, messages: [{ role: 'system', content: AI_EA_SKILL_PROMPT }, { role: 'user', content: idea }] }),
-        signal: AbortSignal.timeout(60_000), // a hung upstream must not hang the request (credits already charged)
-      });
-      if (!r.ok) throw new Error(`iAI HTTP ${r.status}`);
-      const data: any = await r.json();
-      code = String(data?.choices?.[0]?.message?.content ?? '').slice(0, 200_000);
-      if (!code.trim()) throw new Error('iAI returned empty content');
-      engine = 'iai';
-    } catch (e: any) {
-      warning = `iAI call failed (${e?.message ?? 'unknown error'}); used clearly-labelled local template fallback instead.`;
-      code = generateTemplateEA(idea);
+  // Decide how this generation is paid for BEFORE calling iAI.
+  let free = false;
+  let creditsCharged = 0;
+  let payment: (typeof db.chainPayments)[number] | undefined;
+  if (p.data.paymentTxHash) {
+    payment = db.chainPayments.find(c => c.txHash.toLowerCase() === p.data.paymentTxHash!.toLowerCase());
+    if (!payment || payment.purpose !== 'ai-generation') {
+      return res.status(402).json({ error: '付款尚未驗證，請先完成付款驗證' });
+    }
+    if (payment.consumedAt) return res.status(409).json({ error: '這筆付款已使用過' });
+    if (p.data.wallet && payment.wallet.toLowerCase() !== p.data.wallet.toLowerCase()) {
+      return res.status(403).json({ error: '付款錢包與目前錢包不一致' });
     }
   } else {
-    warning = 'No iAI API key supplied (body iaiApiKey or server IAI_API_KEY). Used clearly-labelled local template fallback instead. Paste your own NKUST iAI key to use Furen-coder.';
+    const row = db.aiCredits.find(c => c.user === user);
+    if (row && row.credits >= EA_GENERATION_COST_CREDITS) {
+      row.credits -= EA_GENERATION_COST_CREDITS; // legacy credits, charged first
+      creditsCharged = EA_GENERATION_COST_CREDITS;
+    } else {
+      const today = taipeiDay(Date.now());
+      const usedToday = db.eaGenerations.filter(g => g.user === user && g.free && taipeiDay(Date.parse(g.createdAt)) === today).length;
+      if (usedToday >= AI_FREE_PER_DAY) {
+        return res.status(402).json({ error: `今天免費額度用完了（每天 ${AI_FREE_PER_DAY} 次），之後每次 ${AI_GENERATION_PRICE_EAT} EAT，請連接錢包付款。`, freeLeft: 0 });
+      }
+      free = true;
+    }
+  }
+
+  let code = ''; let engine: 'iai' | 'template-fallback' = 'template-fallback'; let warning = '';
+  const viaPool = await generateViaKeyPool(idea, symbol, timeframe).catch(() => null);
+  if (viaPool) {
+    code = viaPool.code;
+    engine = 'iai';
+  } else {
+    warning = 'AI 金鑰池目前沒有可用的金鑰（未新增或額度用完），先用本機範本產生草稿。管理員在後台新增金鑰後即可用學校 iAI 生成。';
     code = generateTemplateEA(idea);
   }
 
-  const gen = { id: uid('ea'), user, idea, engine, code, warning: warning || undefined, creditsCharged: EA_GENERATION_COST_CREDITS, livePass: false, published: false, createdAt: new Date().toISOString() };
+  if (payment) payment.consumedAt = new Date().toISOString();
+  const gen = { id: uid('ea'), user, idea, symbol, timeframe, engine, code, warning: warning || undefined, creditsCharged, free, paymentTxHash: p.data.paymentTxHash, livePass: false, published: false, createdAt: new Date().toISOString() };
   db.eaGenerations.push(gen);
-  db.ledger.push({ id: uid('led'), kind: 'ai_generate', user, amountEAT: 0, note: `EA generation via ${engine}, charged ${EA_GENERATION_COST_CREDITS} credits`, createdAt: gen.createdAt });
+  db.ledger.push({ id: uid('led'), kind: 'ai_generate', user, amountEAT: 0, note: `EA generation via ${engine}${free ? ' (free quota)' : ''}`, createdAt: gen.createdAt });
   saveDb();
-  res.status(201).json({ eaId: gen.id, engine, warning: warning || undefined, code, creditsRemaining: row.credits });
+  const today = taipeiDay(Date.now());
+  const usedToday = db.eaGenerations.filter(g => g.user === user && g.free && taipeiDay(Date.parse(g.createdAt)) === today).length;
+  const row = db.aiCredits.find(c => c.user === user);
+  res.status(201).json({
+    eaId: gen.id, engine, warning: warning || undefined, code,
+    free, freeLeft: Math.max(0, AI_FREE_PER_DAY - usedToday),
+    creditsRemaining: row?.credits ?? 0,
+  });
 });
 
 // POST /api/ai/backtest {eaId} — SIMULATED backtest, pass/fail vs thresholds
