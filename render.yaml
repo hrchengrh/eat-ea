@@ -19,3 +19,5 @@ services:
         value: https://hrchengrh.github.io
       - key: JWT_SECRET
         generateValue: true
+      - key: MT5_SECRET_KEY
+        generateValue: true

@@ -88,3 +88,16 @@ miningSessions, aiCredits, eaGenerations, ledger`, plus
 (same 6 strategies as the frontend: Multi-Currency Basket Momentum +97.2%,
 Gold Trend Hunter +86.4%, GBP Breakout Momentum +63.1%, EUR/USD Mean
 Reversion, JPY Carry Trend, Nasdaq Scalper).
+
+## MT5 綁定與交易回報
+
+- `POST /api/v1/mt5/bind`：`{ user, accountNumber, broker, strategyId?, principalUSDT?, investorPassword? }`
+  唯讀密碼以 AES-256-GCM 加密保存（環境變數 `MT5_SECRET_KEY`，未設定時拒絕保存密碼），回應永不含密碼。
+  回應含一次性 `reportToken`，綁定後狀態 `waiting`，不計時。
+- `POST /api/v1/mt5/report`：EA 每筆交易回報
+  `{ bindingId, token, trade: { ticket, symbol, profit, time }, balance?, equity? }`
+  或批次 `{ bindingId, token, trades: [...] }`。
+  第一筆回報寫入 `startedAt` 開始計時，之後只累積 `tradeCount` / `lastReportAt`。
+- `GET /api/mt5/bindings/:user`：查綁定狀態（不含密碼與 token）。
+
+目前後端不會主動連 MT5 伺服器讀數據；數據由 EA 透過回報端點送入。

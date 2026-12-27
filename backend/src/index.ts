@@ -64,12 +64,13 @@ app.get('/health', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.json({ ok: true, service: 'ea-platform-backend', time: new Date().toISOString(), uptimeSeconds: Math.floor(process.uptime()) });
 });
-app.get('/', (_req, res) => res.json({ ok: true, service: 'ea-platform-backend', endpoints: ['/api/strategies', '/api/licenses/buy', '/api/license/check', '/api/licenses/:user', '/api/mt5/bind', '/api/mt5/bindings/:user', '/api/staking/stake|unstake|claim', '/api/staking/:user', '/api/mining/session', '/api/mining/preview', '/api/mining/:user', '/api/ai/buy-credits', '/api/ai/generate', '/api/ai/backtest', '/api/ai/publish', '/api/v1/catalog', '/api/v1/admin/nonce', '/api/v1/admin/login', '/api/v1/admin/catalog', '/api/v1/admin/overview'] }));
+app.get('/', (_req, res) => res.json({ ok: true, service: 'ea-platform-backend', endpoints: ['/api/strategies', '/api/licenses/buy', '/api/license/check', '/api/licenses/:user', '/api/mt5/bind', '/api/v1/mt5/bind', '/api/v1/mt5/report', '/api/mt5/bindings/:user', '/api/staking/stake|unstake|claim', '/api/staking/:user', '/api/mining/session', '/api/mining/preview', '/api/mining/:user', '/api/ai/buy-credits', '/api/ai/generate', '/api/ai/backtest', '/api/ai/publish', '/api/v1/catalog', '/api/v1/admin/nonce', '/api/v1/admin/login', '/api/v1/admin/catalog', '/api/v1/admin/overview'] }));
 
 app.use('/api/strategies', strategiesRouter);
 app.use('/api/licenses', licensesRouter);
 app.use('/api/license', licensesRouter); // /api/license/check shares the router
 app.use('/api/mt5', mt5Router);
+app.use('/api/v1/mt5', mt5Router);
 app.use('/api/staking', stakingRouter);
 app.use('/api/mining', miningRouter);
 app.use('/api/ai', aiRouter);

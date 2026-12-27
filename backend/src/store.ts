@@ -8,7 +8,15 @@ export interface Strategy {
   monthlyPriceEAT: number; buyoutPriceEAT: number; equityCurve: number[]; description: string;
 }
 export interface License { id: string; user: string; strategyId: string; type: 'monthly' | 'buyout'; months?: number; eatPaid: number; split: { provider: number; platform: number; stakingPool: number }; createdAt: string; expiresAt: string; }
-export interface Mt5Binding { id: string; user: string; accountNumber: string; broker: string; live: boolean; miningEligible: boolean; createdAt: string; }
+export interface Mt5Binding {
+  id: string; user: string; accountNumber: string; broker: string; live: boolean; miningEligible: boolean; createdAt: string;
+  strategyId?: string; principalUSDT?: number;
+  investorPasswordEnc?: { iv: string; tag: string; data: string };
+  reportTokenHash?: string;
+  status?: 'waiting' | 'running'; startedAt?: string | null;
+  tradeCount?: number; lastReportAt?: string | null;
+  lastBalance?: number; lastEquity?: number;
+}
 export interface Stake { id: string; user: string; amountEAT: number; createdAt: string; }
 export interface MiningSession { id: string; user: string; strategyId: string; hoursRun: number; live: boolean; rewardEAT: number; minersAtTime: number; totalEventsAtTime: number; createdAt: string; }
 export interface AiCredit { user: string; credits: number; updatedAt: string; }
