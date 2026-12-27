@@ -144,6 +144,25 @@
     <button id="duplicate-strategy" type="button" hidden>複製這支策略</button>
     <p class="status" id="editor-status" role="status"></p>
   </section>
+  <section class="sheet" id="ai-keys" hidden>
+    <h2>AI 金鑰池（高科 iAI）</h2>
+    <p class="muted">把你和同學的 iAI 金鑰貼進來，後端加密保存，前台看不到。額度滿會自動換下一把。iAI 限課堂、作業、專題、研究，不能商用。</p>
+    <label for="ak-label">標籤（誰的金鑰）</label>
+    <input id="ak-label" type="text" placeholder="例如 成恩" autocomplete="off">
+    <label for="ak-key">API Key</label>
+    <input id="ak-key" type="password" placeholder="貼上 iAI 金鑰" autocomplete="off" spellcheck="false">
+    <label for="ak-model">模型（留空用 Furen-coder）</label>
+    <input id="ak-model" type="text" placeholder="Furen-coder" autocomplete="off" spellcheck="false">
+    <button class="primary" id="ak-add" type="button">新增金鑰</button>
+    <button id="ak-reload" type="button">重新讀取</button>
+    <p class="status" id="ak-status" role="status"></p>
+    <div class="table-wrap">
+    <table>
+      <thead><tr><th>標籤</th><th>金鑰</th><th>狀態</th><th>用量</th><th>最後使用</th><th>操作</th></tr></thead>
+      <tbody id="ak-rows"></tbody>
+    </table>
+    </div>
+  </section>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -179,7 +198,7 @@ async function call(path, options = {}) {
 const escAttr = v => String(v ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const AMOUNT_OK = v => /^(0|[1-9]\d*)(\.\d{1,8})?$/.test(v);
 function showTools() {
-  $('tools').hidden = !token; $('editor').hidden = !token;
+  $('tools').hidden = !token; $('editor').hidden = !token; $('ai-keys').hidden = !token;
   $('logout').hidden = !token;
   $('login').hidden = !!token;
 }
@@ -292,6 +311,7 @@ $('login').addEventListener('click', async (ev) => {
     status.className = 'status ok';
     showTools();
     await loadCatalog();
+    loadAiKeys().catch(() => {});
   } catch (e) {
     status.textContent = '登入沒完成：' + (e && e.message ? e.message : e) + '。後端免費版閒置會睡，第一次連等約一分鐘再試。';
     status.className = 'status bad';
@@ -543,6 +563,66 @@ $('import-file').addEventListener('change', async (ev) => {
   }
 });
 
+
+// ---- AI key pool ----
+const akStatus = $('ak-status');
+const AK_STATE = { active: '可用', exhausted: '額度滿', invalid: '金鑰被拒' };
+async function loadAiKeys() {
+  if (!token) return;
+  const data = await call('/api/v1/admin/ai-keys');
+  const rows = $('ak-rows');
+  rows.innerHTML = '';
+  if (!data.keys.length) {
+    rows.innerHTML = '<tr><td colspan="6" class="muted">還沒有金鑰，貼一把進來 AI 工坊才能用學校 iAI 生成。</td></tr>';
+    return;
+  }
+  for (const k of data.keys) {
+    const tr = document.createElement('tr');
+    const last = k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleString('zh-TW') : '還沒用過';
+    tr.innerHTML = '<td></td><td><code></code></td><td><span class="tag ' + (k.status === 'active' ? 'on' : 'off') + '"></span></td>'
+      + '<td></td><td></td><td></td>';
+    tr.children[0].textContent = k.label;
+    tr.children[1].firstChild.textContent = k.masked;
+    tr.children[2].firstChild.textContent = AK_STATE[k.status] || k.status;
+    tr.children[3].textContent = '用 ' + k.usageCount + ' 次 · 成功 ' + k.successCount + ' · 失敗 ' + k.failCount + (k.lastError ? '（' + k.lastError + '）' : '');
+    tr.children[4].textContent = last;
+    const cell = tr.children[5];
+    if (k.status !== 'active') {
+      const rb = document.createElement('button');
+      rb.type = 'button'; rb.textContent = '重新啟用';
+      rb.addEventListener('click', async () => {
+        try { await call('/api/v1/admin/ai-keys/' + encodeURIComponent(k.id) + '/reset', { method: 'POST', body: '{}' }); akStatus.textContent = '已重新啟用「' + k.label + '」。'; akStatus.className = 'status ok'; await loadAiKeys(); }
+        catch (e) { akStatus.textContent = e.message; akStatus.className = 'status bad'; }
+      });
+      cell.appendChild(rb);
+    }
+    const db2 = document.createElement('button');
+    db2.type = 'button'; db2.textContent = '刪除';
+    db2.addEventListener('click', async () => {
+      if (!confirm('確定刪除「' + k.label + '」這把金鑰？')) return;
+      try { await call('/api/v1/admin/ai-keys/' + encodeURIComponent(k.id), { method: 'DELETE' }); akStatus.textContent = '已刪除「' + k.label + '」。'; akStatus.className = 'status ok'; await loadAiKeys(); }
+      catch (e) { akStatus.textContent = e.message; akStatus.className = 'status bad'; }
+    });
+    cell.appendChild(db2);
+    rows.appendChild(tr);
+  }
+}
+$('ak-add').addEventListener('click', async () => {
+  const label = $('ak-label').value.trim();
+  const apiKey = $('ak-key').value.trim();
+  const model = $('ak-model').value.trim();
+  if (!label) { akStatus.textContent = '先填標籤，方便知道額度是誰的。'; akStatus.className = 'status bad'; return; }
+  if (!apiKey) { akStatus.textContent = '把金鑰貼進來。'; akStatus.className = 'status bad'; return; }
+  try {
+    const r = await call('/api/v1/admin/ai-keys', { method: 'POST', body: JSON.stringify({ label, apiKey, ...(model ? { model } : {}) }) });
+    $('ak-key').value = '';
+    akStatus.textContent = '已新增「' + label + '」（' + r.key.masked + '），加密存在後端。';
+    akStatus.className = 'status ok';
+    await loadAiKeys();
+  } catch (e) { akStatus.textContent = '新增沒完成：' + e.message; akStatus.className = 'status bad'; }
+});
+$('ak-reload').addEventListener('click', () => loadAiKeys().catch(e => { akStatus.textContent = e.message; akStatus.className = 'status bad'; }));
+
 showTools();
 if (token) {
   const exp = sessionStorage.getItem('eat.adminExpiresAt');
@@ -557,6 +637,7 @@ if (token) {
     status.textContent = '後端管理員已登入（這個分頁有效）' + (exp ? '，有效到 ' + new Date(exp).toLocaleString('zh-TW') : '') + '。';
     status.className = 'status ok';
     loadCatalog().catch(() => {});
+    loadAiKeys().catch(() => {});
   }
 }
 // Backend health dot: free tier sleeps when idle; say so instead of
