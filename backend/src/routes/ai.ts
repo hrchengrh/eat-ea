@@ -95,11 +95,12 @@ aiRouter.post('/generate', async (req, res) => {
   db.ledger.push({ id: uid('led'), kind: 'ai_generate', user, amountEAT: 0, note: `EA generation via ${engine}${free ? ' (free quota)' : ''}`, createdAt: gen.createdAt });
   saveDb();
   const today = taipeiDay(Date.now());
-  const usedToday = db.eaGenerations.filter(g => g.user === user && g.free && taipeiDay(Date.parse(g.createdAt)) === today).length;
+  const freeUsed = db.eaGenerations.filter(g => g.user === user && g.free && taipeiDay(Date.parse(g.createdAt)) === today).length;
+  const usedToday = db.eaGenerations.filter(g => g.user === user && taipeiDay(Date.parse(g.createdAt)) === today).length;
   const row = db.aiCredits.find(c => c.user === user);
   res.status(201).json({
     eaId: gen.id, engine, warning: warning || undefined, code,
-    free, freeLeft: Math.max(0, AI_FREE_PER_DAY - usedToday),
+    free, freeLeft: Math.max(0, AI_FREE_PER_DAY - freeUsed), freeUsed, usedToday,
     creditsRemaining: row?.credits ?? 0,
   });
 });
