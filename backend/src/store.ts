@@ -26,12 +26,15 @@ export interface Mt5Deal {
 export interface Stake { id: string; user: string; amountEAT: number; createdAt: string; }
 export interface MiningSession { id: string; user: string; strategyId: string; hoursRun: number; live: boolean; rewardEAT: number; minersAtTime: number; totalEventsAtTime: number; createdAt: string; }
 export interface AiCredit { user: string; credits: number; updatedAt: string; }
+export interface ChainPayment { txHash: string; wallet: string; amountEAT: number; purpose: string; createdAt: string; }
+export interface MiningClaim { id: string; wallet: string; strategyId: string; chainId: number; bindingId?: string; rewardEAT?: string; txHash?: string; createdAt: string; }
 export interface EaGeneration { id: string; user: string; idea: string; engine: 'iai' | 'template-fallback'; code: string; warning?: string; creditsCharged: number; backtest?: { profitFactor: number; maxDrawdown: number; winRate: number; pass: boolean; simulated: boolean }; livePass?: boolean; published?: boolean; createdAt: string; }
 export interface LedgerEntry { id: string; kind: string; user?: string; strategyId?: string; amountEAT: number; split?: { provider: number; platform: number; stakingPool: number }; note: string; createdAt: string; }
 
 export interface Db {
   strategies: Strategy[]; licenses: License[]; mt5Bindings: Mt5Binding[];
   stakes: Stake[]; miningSessions: MiningSession[]; aiCredits: AiCredit[];
+  chainPayments?: ChainPayment[]; miningClaims?: MiningClaim[];
   eaGenerations: EaGeneration[]; ledger: LedgerEntry[];
   catalog?: any; // v1 frontend catalog, seeded from data/catalog.v1.json, edited via admin API
   miningPoolDistributed: number; // total EAT paid out by mining (pool cap 25,000,000)
@@ -42,7 +45,7 @@ const DB_PATH = process.env.DATABASE || path.join(__dirname, '..', 'data', 'db.j
 const resolvedPath = path.isAbsolute(DB_PATH) ? DB_PATH : path.join(process.cwd(), DB_PATH);
 
 function emptyDb(): Db {
-  return { strategies: [], licenses: [], mt5Bindings: [], stakes: [], miningSessions: [], aiCredits: [], eaGenerations: [], ledger: [], miningPoolDistributed: 0, stakingPoolBalance: 0 };
+  return { strategies: [], licenses: [], mt5Bindings: [], stakes: [], miningSessions: [], aiCredits: [], eaGenerations: [], ledger: [], chainPayments: [], miningClaims: [], miningPoolDistributed: 0, stakingPoolBalance: 0 };
 }
 
 let db: Db = emptyDb();
@@ -51,7 +54,7 @@ function coerceDb(raw: any): Db {
   const base = emptyDb();
   const out: any = { ...base, ...(raw && typeof raw === 'object' ? raw : {}) };
   // A hand-edited or half-written db must not crash every route later.
-  for (const key of ['strategies', 'licenses', 'mt5Bindings', 'stakes', 'miningSessions', 'aiCredits', 'eaGenerations', 'ledger'] as const) {
+  for (const key of ['strategies', 'licenses', 'mt5Bindings', 'stakes', 'miningSessions', 'aiCredits', 'eaGenerations', 'ledger', 'chainPayments', 'miningClaims'] as const) {
     if (!Array.isArray(out[key])) out[key] = [];
   }
   for (const key of ['miningPoolDistributed', 'stakingPoolBalance'] as const) {

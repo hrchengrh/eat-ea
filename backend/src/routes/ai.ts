@@ -120,3 +120,53 @@ aiRouter.get('/credits/:user', (req, res) => {
   const row = getDb().aiCredits.find(c => c.user === req.params.user);
   res.json({ user: req.params.user, credits: row?.credits ?? 0 });
 });
+
+
+// POST /api/v1/ai/verify-payment {wallet, txHash, amountEAT}
+// Verifies an on-chain EAT transfer to the platform wallet on Sepolia:
+// receipt success, Transfer log from wallet to platform, amount >= required,
+// txHash single-use (stored in chainPayments). Frontend pays first via
+// MetaMask, then calls this; generation proceeds only on ok.
+export const AI_GENERATION_PRICE_EAT = 10;
+export const PLATFORM_WALLET = '0xcfb4c421F2AC29Df1A7F7C40AF9E88343d93E27C';
+export const EAT_TOKEN = '0xAdadB8C1F0c6Ece2069c4210EbaeB8Bd7da37106';
+aiRouter.post('/verify-payment', async (req, res) => {
+  const p = z.object({
+    wallet: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
+    txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/),
+    amountEAT: z.number().positive().max(100000).optional(),
+  }).safeParse(req.body);
+  if (!p.success) return res.status(400).json({ error: 'wallet 與 txHash 必填' });
+  const required = p.data.amountEAT ?? AI_GENERATION_PRICE_EAT;
+  const db = getDb();
+  db.chainPayments = db.chainPayments ?? [];
+  if (db.chainPayments.some(c => c.txHash.toLowerCase() === p.data.txHash.toLowerCase())) {
+    return res.status(409).json({ error: '這筆付款已使用過' });
+  }
+  try {
+    const { ethers } = await import('ethers');
+    const provider = new ethers.JsonRpcProvider(process.env.SEPOLIA_RPC_URL || 'https://ethereum-sepolia-rpc.publicnode.com', ethers.Network.from(11155111), { staticNetwork: ethers.Network.from(11155111) });
+    const receipt = await provider.getTransactionReceipt(p.data.txHash);
+    provider.destroy();
+    if (!receipt || receipt.status !== 1) return res.status(400).json({ error: '交易不存在或失敗' });
+    const transferTopic = ethers.id('Transfer(address,address,uint256)');
+    let paid = 0n;
+    for (const log of receipt.logs) {
+      if (log.address.toLowerCase() !== EAT_TOKEN.toLowerCase()) continue;
+      if (log.topics[0] !== transferTopic) continue;
+      const from = '0x' + log.topics[1].slice(26);
+      const to = '0x' + log.topics[2].slice(26);
+      if (from.toLowerCase() === p.data.wallet.toLowerCase() && to.toLowerCase() === PLATFORM_WALLET.toLowerCase()) {
+        paid += BigInt(log.data);
+      }
+    }
+    const paidEAT = Number(ethers.formatEther(paid));
+    if (paidEAT < required) return res.status(400).json({ error: `付款金額不足：收到 ${paidEAT} EAT，需要 ${required} EAT` });
+    db.chainPayments.push({ txHash: p.data.txHash, wallet: p.data.wallet, amountEAT: paidEAT, purpose: 'ai-generation', createdAt: new Date().toISOString() });
+    db.ledger.push({ id: uid('led'), kind: 'ai_payment', user: p.data.wallet, amountEAT: paidEAT, note: `AI generation payment tx ${p.data.txHash}`, createdAt: new Date().toISOString() });
+    saveDb();
+    res.json({ ok: true, paidEAT, txHash: p.data.txHash });
+  } catch (e: any) {
+    res.status(502).json({ error: '驗證付款失敗：' + (e?.message ?? 'unknown') });
+  }
+});

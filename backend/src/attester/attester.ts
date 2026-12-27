@@ -63,6 +63,7 @@ export interface AttesterConfig {
   dryRun?: boolean;
   /** Default false. Real sends additionally require enabled === true. */
   enabled?: boolean;
+  skipLicenceCheck?: boolean;
 }
 
 export interface Preflight {
@@ -90,11 +91,13 @@ export class MiningAttester {
   private wallet: Wallet | null;
   private dryRun: boolean;
   private enabled: boolean;
+  private skipLicenceCheck: boolean;
 
   constructor(cfg: AttesterConfig) {
     if (!cfg.rpcUrl) throw new Error('ATTESTER: SEPOLIA_RPC_URL is required.');
     this.dryRun = cfg.dryRun !== false; // dry-run unless explicitly disabled
     this.enabled = cfg.enabled === true;
+    this.skipLicenceCheck = cfg.skipLicenceCheck === true;
     // Static Sepolia network (chainId 11155111) via `staticNetwork`: skips
     // ethers' background network auto-detection entirely, so a dead RPC
     // fails fast instead of retrying "detect network" forever and keeping
@@ -134,7 +137,7 @@ export class MiningAttester {
     const sender = this.attesterAddress ?? (await this.miningPool.owner());
     const [isAttester, strategy, licenceValid, miners, totalEvents, sessionsToday, totalMined, perStrategy] =
       await Promise.all([
-        this.miningPool.attesters(sender),
+        Promise.all([this.miningPool.attesters(sender), this.miningPool.owner()]).then(([a, o]) => a || String(o).toLowerCase() === String(sender).toLowerCase()),
         this.licenseManager.strategies(strategyId),
         this.licenseManager.hasValidLicense(user, strategyId),
         this.miningPool.minersCount(strategyId),
@@ -172,7 +175,7 @@ export class MiningAttester {
     }
     if (!pf.isAttester) return { ok: false, error: 'Attester wallet is not registered on MiningPool (owner must call addAttester first).', preflight: pf };
     if (!pf.strategyExists) return { ok: false, error: 'Strategy does not exist on-chain.', preflight: pf };
-    if (!pf.licenceValid) return { ok: false, error: 'No valid on-chain licence for this wallet + strategy.', preflight: pf };
+    if (!pf.licenceValid && !this.skipLicenceCheck) return { ok: false, error: 'No valid on-chain licence for this wallet + strategy.', preflight: pf };
     if (pf.sessionsTodayOnChain >= 6n) return { ok: false, error: 'On-chain daily limit reached (6 sessions today).', preflight: pf };
     if (pf.previewRewardEAT === '0.0') return { ok: false, error: 'Preview reward is 0 (cap reached or no miners).', preflight: pf };
 
