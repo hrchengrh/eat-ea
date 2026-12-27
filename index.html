@@ -2178,7 +2178,7 @@ EAT 代幣 <a href="https://sepolia.etherscan.io/address/0xAdadB8C1F0c6Ece2069c4
     for (var i = 0; i < RPCS.length; i++) {
       try {
         var r = await fetch(RPCS[i], {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(10000),
           body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to: EAT, data: data }, 'latest'] })
         });
         var j = await r.json();
@@ -2214,9 +2214,11 @@ EAT 代幣 <a href="https://sepolia.etherscan.io/address/0xAdadB8C1F0c6Ece2069c4
     else connect();
   });
   mountBtn();
-  window.addEventListener('focus', function () { refreshBalance().catch(function () {}); });
+  var lastBalAt = 0;
+  window.addEventListener('focus', function () { var n = Date.now(); if (n - lastBalAt < 15000) return; lastBalAt = n; refreshBalance().catch(function () {}); });
   // 只在按鈕被 app 重繪移除時補回；btn 已連接時直接返回，不寫 DOM，不會迴圈。
-  new MutationObserver(mountBtn).observe(document.body, { childList: true, subtree: true });
+  var btnScheduled = false;
+  new MutationObserver(function () { if (btn.isConnected || btnScheduled) return; btnScheduled = true; requestAnimationFrame(function () { btnScheduled = false; mountBtn(); }); }).observe(document.body, { childList: true, subtree: true });
   if (window.ethereum && window.ethereum.on) {
     window.ethereum.on('accountsChanged', function (accounts) {
       account = accounts && accounts[0] ? accounts[0] : null;
@@ -2270,7 +2272,7 @@ EAT 代幣 <a href="https://sepolia.etherscan.io/address/0xAdadB8C1F0c6Ece2069c4
   function loadCatalogStrats() {
     if (catalogStrats) return Promise.resolve(catalogStrats);
     if (!catalogPromise) {
-      catalogPromise = fetch('https://eat-backend-o429.onrender.com/api/v1/catalog')
+      catalogPromise = fetch('https://eat-backend-o429.onrender.com/api/v1/catalog', { signal: AbortSignal.timeout(8000) })
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (d) {
           catalogStrats = {};
@@ -2415,7 +2417,8 @@ EAT 代幣 <a href="https://sepolia.etherscan.io/address/0xAdadB8C1F0c6Ece2069c4
       });
     }
   mount();
-  new MutationObserver(mount).observe(document.body, { childList: true, subtree: true });
+  var buyScheduled = false;
+  new MutationObserver(function () { if (buyScheduled) return; buyScheduled = true; requestAnimationFrame(function () { buyScheduled = false; mount(); }); }).observe(document.body, { childList: true, subtree: true });
   window.addEventListener('hashchange', mount);
 })();
 </script>
@@ -2558,13 +2561,14 @@ body{font-variant-numeric:tabular-nums}
     card.innerHTML = '<h2>實盤數據</h2><p class="note">載入中…</p>';
     host.appendChild(card);
     if (cache[id]) { render(card, id, cache[id]); return; }
-    fetch(API + '/api/v1/strategies/' + id + '/live-stats')
+    fetch(API + '/api/v1/strategies/' + id + '/live-stats', { signal: AbortSignal.timeout(15000) })
       .then(function (r) { return r.json(); })
       .then(function (s) { cache[id] = s; if (document.getElementById('eat-live-stats') === card) render(card, id, s); })
       .catch(function () { if (document.getElementById('eat-live-stats') === card) render(card, id, null); });
   }
   mount();
-  new MutationObserver(mount).observe(document.body, { childList: true, subtree: true });
+  var liveScheduled = false;
+  new MutationObserver(function () { if (liveScheduled) return; liveScheduled = true; requestAnimationFrame(function () { liveScheduled = false; mount(); }); }).observe(document.body, { childList: true, subtree: true });
   window.addEventListener('hashchange', mount);
 })();
 </script>
@@ -2582,6 +2586,9 @@ body{font-variant-numeric:tabular-nums}
     { slug: 'still-defense', name: '靜水防守', chainId: 11 }
   ];
   var catalogPromise = null;
+  var lastHtml = new WeakMap();
+  var refreshInFlight = null;
+  var lastRefreshAt = 0;
   var state = { account: null, rows: null, error: '', loading: false, loadedFor: '' };
   var refreshSeq = 0;
   var style = document.createElement('style');
@@ -2603,7 +2610,7 @@ body{font-variant-numeric:tabular-nums}
   function padUint(n) { return BigInt(n).toString(16).padStart(64, '0'); }
   function loadCatalog() {
     if (!catalogPromise) {
-      catalogPromise = fetch('https://eat-backend-o429.onrender.com/api/v1/catalog')
+      catalogPromise = fetch('https://eat-backend-o429.onrender.com/api/v1/catalog', { signal: AbortSignal.timeout(8000) })
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (d) {
           var bySlug = {};
@@ -2623,7 +2630,7 @@ body{font-variant-numeric:tabular-nums}
     for (var i = 0; i < RPCS.length; i++) {
       try {
         var r = await fetch(RPCS[i], {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(10000),
           body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'eth_call', params: [{ to: LM, data: data }, 'latest'] })
         });
         var j = await r.json();
@@ -2685,7 +2692,7 @@ body{font-variant-numeric:tabular-nums}
           : '<p>鏈上還沒有授權。</p><a class="primary" href="#strategies">查看策略</a>';
       }
     }
-    if (el.innerHTML !== html) el.innerHTML = html;
+    if (lastHtml.get(el) !== html) { lastHtml.set(el, html); el.innerHTML = html; }
     var connectBtn = el.querySelector('[data-eat-cl-connect]');
     if (connectBtn && !connectBtn.dataset.bound) {
       connectBtn.dataset.bound = '1';
@@ -2706,7 +2713,15 @@ body{font-variant-numeric:tabular-nums}
   function renderAll() {
     document.querySelectorAll('[data-chain-licenses]').forEach(renderInto);
   }
-  async function refresh(force) {
+  function refresh(force) {
+    if (refreshInFlight) return refreshInFlight;
+    var nowMs = Date.now();
+    if (!force && nowMs - lastRefreshAt < 15000 && state.rows) { renderAll(); return Promise.resolve(); }
+    lastRefreshAt = nowMs;
+    refreshInFlight = doRefresh(force).finally(function () { refreshInFlight = null; });
+    return refreshInFlight;
+  }
+  async function doRefresh(force) {
     var seq = ++refreshSeq;
     if (window.ethereum) {
       try {
@@ -2733,15 +2748,21 @@ body{font-variant-numeric:tabular-nums}
     }
   }
   var mountTimer = null;
+  var mountScheduled = false;
   function mount() {
     if (!document.querySelector('[data-chain-licenses]')) return;
     renderAll();
     if (mountTimer) return;
     mountTimer = setTimeout(function () { mountTimer = null; refresh(false); }, 50);
   }
+  function scheduleMount() {
+    if (mountScheduled) return;
+    mountScheduled = true;
+    requestAnimationFrame(function () { mountScheduled = false; mount(); });
+  }
   window.addEventListener('eat:license-purchased', function () { refresh(true); });
-  window.addEventListener('hashchange', function () { mount(); refresh(true); });
-  window.addEventListener('focus', function () { refresh(true); });
+  window.addEventListener('hashchange', function () { scheduleMount(); refresh(false); });
+  window.addEventListener('focus', function () { refresh(false); });
   if (window.ethereum && window.ethereum.on) {
     window.ethereum.on('accountsChanged', function (accounts) {
       state.account = accounts && accounts[0] ? accounts[0] : null;
@@ -2750,7 +2771,7 @@ body{font-variant-numeric:tabular-nums}
     });
   }
   mount();
-  new MutationObserver(mount).observe(document.body, { childList: true, subtree: true });
+  new MutationObserver(scheduleMount).observe(document.body, { childList: true, subtree: true });
 })();
 </script>
 
