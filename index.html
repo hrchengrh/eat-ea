@@ -2179,7 +2179,7 @@ EAT 代幣 <a href="https://sepolia.etherscan.io/address/0xAdadB8C1F0c6Ece2069c4
     }
   }
   async function connect() {
-    if (!window.ethereum) { if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) { location.href = 'https://metamask.app.link/dapp/hrchengrh.github.io/eat-ea/' + location.hash; return; } alert('沒偵測到 MetaMask，請安裝 MetaMask 擴充功能。'); return; }
+    if (!window.ethereum) { if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) { location.href = 'https://metamask.app.link/dapp/hrchengrh.github.io/eat-ea/'; return; } alert('沒偵測到 MetaMask，請安裝 MetaMask 擴充功能。'); return; }
     try {
       var accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
       account = accounts[0];
@@ -2323,7 +2323,7 @@ EAT 代幣 <a href="https://sepolia.etherscan.io/address/0xAdadB8C1F0c6Ece2069c4
       var mm = document.createElement('a');
       mm.className = 'eat-mm-link';
       mm.textContent = '用 MetaMask App 開啟';
-      mm.href = 'https://metamask.app.link/dapp/hrchengrh.github.io/eat-ea/' + location.hash;
+      mm.href = 'https://metamask.app.link/dapp/hrchengrh.github.io/eat-ea/';
       card.appendChild(mm);
     }
     var status = card.querySelector('#eat-buy-status');
@@ -2337,7 +2337,7 @@ EAT 代幣 <a href="https://sepolia.etherscan.io/address/0xAdadB8C1F0c6Ece2069c4
     }
     card.querySelector('#eat-buy-btn').addEventListener('click', async function () {
       var btn = card.querySelector('#eat-buy-btn');
-      if (!window.ethereum) { if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) { location.href = 'https://metamask.app.link/dapp/hrchengrh.github.io/eat-ea/' + location.hash; return; } status.textContent = '沒偵測到 MetaMask，請安裝 MetaMask。'; return; }
+      if (!window.ethereum) { if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) { location.href = 'https://metamask.app.link/dapp/hrchengrh.github.io/eat-ea/'; return; } status.textContent = '沒偵測到 MetaMask，請安裝 MetaMask。'; return; }
       btn.disabled = true;
       try {
         var accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
