@@ -406,23 +406,30 @@ async function saveCatalog(catalog, okText) {
 }
 
 async function registerOnChain(strategy) {
-  if (strategy.chainId) return strategy.chainId;
   if (!window.ethereum) throw new Error('上鏈需要 MetaMask，請用電腦 Chrome 開後台');
   const LM = '0x1ACf3103C4f7400651d3dFd468f9368b7f215ca7';
   const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
   const from = accounts[0];
   try { await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: '0xaa36a7' }] }); } catch (e) {}
   const pad = n => BigInt(n).toString(16).padStart(64, '0');
-  let chainId = 7;
-  for (;;) {
-    const hex = await window.ethereum.request({ method: 'eth_call', params: [{ to: LM, data: '0xd574ea3d' + pad(chainId) }, 'latest'] });
-    const exists = BigInt('0x' + hex.slice(2 + 64 * 3, 2 + 64 * 4)) !== 0n;
-    if (!exists) break;
-    chainId++;
-  }
   const monthly = Number(($('f-p30').value || '0')) || 0;
   const buyout = Number(($('f-pperp').value || '0')) || monthly * 20;
   if (!monthly) throw new Error('上鏈需要 30 天價格，請先填');
+  let chainId = strategy.chainId;
+  if (chainId) {
+    const hex = await window.ethereum.request({ method: 'eth_call', params: [{ to: LM, data: '0xd574ea3d' + pad(chainId) }, 'latest'] });
+    const onMonthly = BigInt('0x' + hex.slice(2 + 64, 2 + 64 * 2));
+    const onBuyout = BigInt('0x' + hex.slice(2 + 64 * 2, 2 + 64 * 3));
+    if (onMonthly === BigInt(monthly) * 10n ** 18n && onBuyout === BigInt(buyout) * 10n ** 18n) return chainId;
+  } else {
+    chainId = 7;
+    for (;;) {
+      const hex = await window.ethereum.request({ method: 'eth_call', params: [{ to: LM, data: '0xd574ea3d' + pad(chainId) }, 'latest'] });
+      const exists = BigInt('0x' + hex.slice(2 + 64 * 3, 2 + 64 * 4)) !== 0n;
+      if (!exists) break;
+      chainId++;
+    }
+  }
   const data = '0x7f84ec42' + pad(chainId) + from.slice(2).toLowerCase().padStart(64, '0') +
     pad(BigInt(monthly) * 10n ** 18n) + pad(BigInt(buyout) * 10n ** 18n);
   editorStatus.textContent = '策略上鏈中，請在 MetaMask 確認…';
